@@ -1,0 +1,56 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "ATS-centrale zoeken",
+        "description": "Vul het IP-adres en de TCP-poort van je eigen centrale in.",
+        "data": {
+          "host": "IP-adres",
+          "port": "TCP-poort"
+        }
+      },
+      "reconfigure": {
+        "title": "Opnieuw verbinden of adres wijzigen",
+        "description": "Na een herstart of verbroken verbinding is de PIN opnieuw nodig.",
+        "data": {
+          "host": "IP-adres",
+          "port": "TCP-poort"
+        }
+      },
+      "key": {
+        "title": "Encryptiesleutel",
+        "description": "Gevonden {model}, firmware {firmware}. Vul de 24-cijferige sleutel in. Laat de sleutel bij opnieuw verbinden leeg om de huidige sleutel te behouden.",
+        "data": {
+          "key": "Encryptiesleutel"
+        }
+      },
+      "pin": {
+        "title": "PIN van de centrale",
+        "description": "Voer de PIN van je centrale in. Home Assistant bewaart die niet. Wijzig een eventuele standaardsleutel of standaard-PIN op de centrale.",
+        "data": {
+          "pin": "PIN van de centrale"
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Voer een geldig IPv4- of IPv6-adres in.",
+      "cannot_identify": "Op dit adres en deze poort antwoordt geen ondersteunde ATS1000A-IP.",
+      "invalid_key": "Voer precies 24 cijfers in.",
+      "invalid_pin": "Voer precies vier cijfers in.",
+      "authentication_failed": "De centrale weigert de PIN of de gevraagde toegang.",
+      "cannot_read": "Aanmelden of uitlezen is mislukt. Controleer de sleutel en de verbinding.",
+      "no_areas": "De centrale geeft voor deze gebruiker geen bedienbare gebieden terug."
+    },
+    "abort": {
+      "already_configured": "Deze centrale is al toegevoegd.",
+      "unique_id_mismatch": "Op dit adres staat een andere ATS-centrale.",
+      "reconfigure_successful": "De verbinding met de ATS-centrale is hersteld."
+    }
+  },
+  "issues": {
+    "default_credentials": {
+      "title": "Wijzig de standaardgegevens van de ATS-centrale",
+      "description": "Je hebt een standaardsleutel of standaard-PIN ingevoerd. Wijzig die gegevens op de centrale en herconfigureer daarna deze integratie."
+    }
+  }
+}

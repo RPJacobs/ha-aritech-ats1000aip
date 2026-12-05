@@ -1,0 +1,137 @@
+"""Exercise the native driver against a local simulated ATS connection."""
+
+import asyncio
+import unittest
+
+from custom_components.aritech_ats1000aip.area import AreaState
+from custom_components.aritech_ats1000aip.framing import checked_payload, crc16, frame, FrameReader
+from custom_components.aritech_ats1000aip.protocol import Client, PanelError, crypt, panel_key
+
+KEY = "246824682468246824682468"
+PIN = "2468"
+SERIAL = bytes.fromhex("abcdef123456")
+VOID = bytes.fromhex("a00000")
+BOOL_OK = bytes.fromhex("a0000101")
+
+
+def identified():
+    packet = bytearray(67)
+    packet[:4] = bytes.fromhex("a0085010")
+    packet[4:13] = b"Testpanel"
+    packet[21:31] = b"ATS1000AIP"
+    packet[38:52] = b"MR_026.026.014"
+    packet[55:67] = SERIAL.hex().encode()
+    return bytes(packet)
+
+
+def names(kind: int, name: bytes):
+    return bytes([0xA0, 0x19, kind, 0, 1, 16]) + name.ljust(16, b"\0")
+
+
+class SessionTests(unittest.IsolatedAsyncioTestCase):
+    async def run_panel(self, revoke=False, zone_mask_denied=False):
+        errors = []
+        completed = asyncio.Event()
+        actions = [
+            ("c003500000", identified()),
+            ("c003500000", identified()),
+            ("c0f0010009", bytes.fromhex("a00009") + b"remotek1" + bytes(8)),
+            ("c0f0010000", VOID),
+            ("c006060b060100010101010a" + PIN.encode().hex(), VOID),
+            ("c01a020000", bytes.fromhex("a01b0201")),
+            ("c0180200030001", names(2, b"House")),
+            ("c0c80000030001", bytes.fromhex("a02002000107000000")),
+            ("c01a010000", bytes.fromhex("a01b0101")),
+            ("c0180100030001", names(1, b"Front door")),
+            ("c0030100030001", bytes.fromhex("a00801000110") + bytes(17) + b"\x01" + bytes(27)),
+            ("c0cb0200030001", bytes.fromhex("a03102000104") + bytes(9)),
+            ("c0cb0100030001", bytes.fromhex("a0310100010100")),
+            ("c0c80000030001", bytes.fromhex("a020020001") + (b"\x00" if revoke else b"\x07") + bytes(3)),
+        ]
+        if zone_mask_denied:
+            # This firmware rejects getValid.Zones but allows paging its name blocks.
+            actions[8] = ("c01a010000", bytes.fromhex("f00000ffff"))
+            actions[10:10] = [
+                ("c0180100030002", bytes.fromhex("f00000ffff")),
+                ("c0180100030101", bytes.fromhex("f00000ffff")),
+            ]
+        if not revoke:
+            actions.extend([
+                ("c0cc0500040100", bytes.fromhex("a000030102")),
+                ("c0cf5100030102", BOOL_OK),
+                ("c0ce0000030102", bytes.fromhex("a020000504")),
+                ("c0cd0000030102", VOID),
+                ("c0c80000030001", bytes.fromhex("a02002000107000000")),
+                ("c0cc0300040100", bytes.fromhex("a000030304")),
+                ("c0cf3100030304", BOOL_OK),
+                ("c0cd0000030304", VOID),
+            ])
+        actions.append(("c00f060000", VOID))
+
+        async def mock(reader, writer):
+            parser = FrameReader()
+            position = 0
+            key = None
+            try:
+                while position < len(actions):
+                    chunk = await reader.read(1024)
+                    if not chunk:
+                        raise AssertionError("Client closed before completing the mock sequence")
+                    for packet in parser.feed(chunk):
+                        if position == 2:
+                            key = panel_key(KEY)
+                        raw = crypt(key, packet[:8], SERIAL, packet[8:]) if key else packet
+                        request = checked_payload(raw)
+                        prefix, response = actions[position]
+                        self.assertTrue(request.hex().startswith(prefix), f"Wrong ATS request at step {position}")
+                        if position == 2:
+                            local_part = request[5:13]
+                        raw = response + crc16(response).to_bytes(2, "big")
+                        nonce = b"12345678"
+                        packet = nonce + crypt(key, nonce, SERIAL, raw) if key else raw
+                        writer.write(frame(packet))
+                        await writer.drain()
+                        if position == 3:
+                            key = local_part + b"remotek1"
+                        position += 1
+            except Exception as err:
+                errors.append(err)
+            finally:
+                writer.close()
+                await writer.wait_closed()
+                completed.set()
+
+        server = await asyncio.start_server(mock, "127.0.0.1", 0)
+        async with server:
+            client = await Client.open("127.0.0.1", server.sockets[0].getsockname()[1])
+            try:
+                identity = await client.login(KEY, PIN)
+                self.assertEqual(identity.model, "ATS1000AIP")
+                areas, zones = await client.inventory()
+                self.assertEqual((areas[0].name, areas[0].rights), ("House", 7))
+                self.assertEqual((zones[0].name, zones[0].areas), ("Front door", (1,)))
+                self.assertEqual(await client.area_state(1), AreaState.DISARMED)
+                self.assertTrue(await client.zone_active(1))
+                if revoke:
+                    with self.assertRaisesRegex(PanelError, "no permission"):
+                        await client.command(1, "away")
+                else:
+                    await client.command(1, "away")
+                    await client.command(1, "disarm")
+            finally:
+                await client.close()
+            await asyncio.wait_for(completed.wait(), 2)
+        if errors:
+            raise errors[0]
+
+    async def test_login_read_arm_and_disarm(self):
+        await self.run_panel()
+
+    async def test_rights_are_rechecked_before_command(self):
+        await self.run_panel(revoke=True)
+
+    async def test_names_are_read_when_zone_mask_is_unsupported(self):
+        await self.run_panel(zone_mask_denied=True)
+
+    def test_key_derivation_against_existing_driver_vector(self):
+        self.assertEqual(panel_key(KEY).hex(), "6ac552467a8772806ac552467a877280")

@@ -1,10 +1,13 @@
 {
   "domain": "aritech_ats1000aip",
   "name": "Aritech ATS1000A-IP",
-  "codeowners": ["@RPJacobs"],
+  "codeowners": [
+    "@RPJacobs"
+  ],
   "documentation": "https://github.com/RPJacobs/ha-aritech-ats1000aip",
   "integration_type": "hub",
   "iot_class": "local_polling",
   "requirements": [],
-  "version": "0.0.1"
+  "version": "0.1.0",
+  "config_flow": true
 }

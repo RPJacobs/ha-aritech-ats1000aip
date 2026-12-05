@@ -1,0 +1,56 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Find your ATS panel",
+        "description": "Enter the IP address and port of your own ATS panel.",
+        "data": {
+          "host": "IP address",
+          "port": "TCP port"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconnect or change address",
+        "description": "The panel PIN is needed again after a Home Assistant restart or a broken connection.",
+        "data": {
+          "host": "IP address",
+          "port": "TCP port"
+        }
+      },
+      "key": {
+        "title": "Encryption key",
+        "description": "Found {model}, firmware {firmware}. Enter the 24-digit panel encryption key. When reconnecting, leave the key blank to use the current setting.",
+        "data": {
+          "key": "Encryption key"
+        }
+      },
+      "pin": {
+        "title": "Panel PIN",
+        "description": "Enter your panel PIN. Home Assistant will not store it. Change any default encryption key or PIN on the panel.",
+        "data": {
+          "pin": "Panel PIN"
+        }
+      }
+    },
+    "error": {
+      "invalid_host": "Enter a valid IPv4 or IPv6 address.",
+      "cannot_identify": "No supported ATS1000A-IP replied at that address and port.",
+      "invalid_key": "Enter exactly 24 digits.",
+      "invalid_pin": "Enter exactly four digits.",
+      "authentication_failed": "The ATS panel refused the PIN or the requested access.",
+      "cannot_read": "The panel could not be authenticated or read. Check the key and connection.",
+      "no_areas": "The panel did not report any areas that this user can control."
+    },
+    "abort": {
+      "already_configured": "This ATS panel is already configured.",
+      "unique_id_mismatch": "The address belongs to a different ATS panel.",
+      "reconfigure_successful": "The ATS session has been restored."
+    }
+  },
+  "issues": {
+    "default_credentials": {
+      "title": "Change the default ATS credentials",
+      "description": "You entered a default encryption key or PIN. Change those credentials on the ATS panel, then reconfigure this integration."
+    }
+  }
+}

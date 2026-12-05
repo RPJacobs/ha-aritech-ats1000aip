@@ -1,17 +1,29 @@
 # Aritech ATS1000A-IP voor Home Assistant
 
-Ontwikkelrepository voor een nieuwe Python-driver voor de Aritech Advisor Advanced ATS1000A-IP. Het doel is om vanuit Home Assistant de actuele toestand van een gebied te lezen en dat gebied met een bevoegde paneelgebruiker in of uit te schakelen, rechtstreeks via het lokale netwerk.
+Deze integratie verbindt Home Assistant rechtstreeks via TCP met een Aritech Advisor Advanced ATS1000A-IP. De integratie draait volledig in Python, zonder PHP, aparte webapp of sessieserver.
 
-## Ontwikkelstatus
+## Installatie
 
-De eerste versie bevat de berichtframing, de CRC-controle en het verband tussen gebiedsstatussen en de alarmstatus in Home Assistant. De unittests gebruiken fictieve gegevens. Aanmelden op de centrale en bedieningsopdrachten versturen volgen in een volgende ontwikkelstap. De integratie is in deze fase nog niet installeerbaar via de gebruikersinterface.
+1. Kopieer `custom_components/aritech_ats1000aip` naar `custom_components` in je Home Assistant-configuratiemap en herstart Home Assistant.
+2. Ga naar **Instellingen → Apparaten en diensten → Integratie toevoegen** en kies **Aritech ATS1000A-IP**.
+3. Vul het IP-adres en de TCP-poort van je centrale in. De standaardpoort is **32000**. De integratie controleert dat adres en toont het model en de firmware voordat je de sleutel invoert.
+4. Vul de 24-cijferige encryptiesleutel en de viercijferige PIN van een bevoegd paneelaccount in.
 
-## Ontwikkelen
+De sleutel wordt in de configuratie van Home Assistant bewaard. De PIN wordt alleen tijdens het aanmelden gebruikt en wordt niet opgeslagen. Als je een standaardsleutel of standaard-PIN invoert, verschijnt een waarschuwing bij **Instellingen → Systeem → Reparaties**. Er worden geen adressen op het netwerk gescand en er worden geen pincodes automatisch geprobeerd.
 
-De broncode staat in `custom_components/aritech_ats1000aip/`. Open de repository als werkmap in VS Code en voer vanuit de hoofdmap de tests uit:
+## Bediening
+
+- Elk bedienbaar gebied krijgt een standaard `alarm_control_panel`-entiteit. **Afwezig** is volledig inschakelen, **Thuis** is deelschakeling 1 en **Nacht** is deelschakeling 2. De centrale controleert de bevoegdheid opnieuw bij elke opdracht.
+- Zones die gekoppeld zijn aan deze gebieden krijgen een binaire sensor met de actuele activatiestatus en de gekoppelde gebiedsnummers. Schakelen gebeurt per gebied. De integratie overbrugt geen afzonderlijke zones.
+- Na een herstart of verbroken paneelverbinding kun je onder **Apparaten en diensten → Aritech ATS1000A-IP → Herconfigureren** de sessie herstellen door de PIN opnieuw in te voeren. Statusmetingen vereisen een actieve sessie.
+- Bij bediening vraagt het standaard alarmpaneel opnieuw om de PIN. De integratie gebruikt die voor de sessie van de bediener.
+
+Dan gelden ook de bestaande firmwarebeperkingen en paneelrechten. Gebruik bij voorkeur een normale paneelgebruiker die voor de gewenste gebieden bevoegd is. Bewaar inloggegevens buiten de repository.
+
+## Tests
 
 ```sh
 python3 -m unittest discover -s tests -v
 ```
 
-De tests draaien zonder netwerkverbinding. Bewaar persoonlijke paneelinstellingen, sleutels en pincodes buiten de repository.
+De protocoltests verbinden alleen met een lokale testcentrale en sturen geen opdrachten naar een echte centrale.
