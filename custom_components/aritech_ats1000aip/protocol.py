@@ -230,6 +230,10 @@ class Client:
                 start = end
         return names
 
+    async def area_names(self) -> dict[int, str]:
+        """Read the current area labels using the authenticated session."""
+        return await self._names(2)
+
     async def rights(self, index: int) -> int:
         response = await self.exchange(bytes.fromhex("c0c800000300") + bytes([index]), bytes.fromhex("a02002"))
         self._check_index(response, index, 6)
@@ -237,7 +241,7 @@ class Client:
 
     async def inventory(self) -> tuple[list[Area], list[Zone]]:
         areas = []
-        for index, name in (await self._names(2)).items():
+        for index, name in (await self.area_names()).items():
             try:
                 rights = await self.rights(index)
             except PanelFault:

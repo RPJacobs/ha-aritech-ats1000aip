@@ -19,8 +19,9 @@ De sleutel wordt in de configuratie van Home Assistant bewaard. De PIN wordt all
 
 - Elk bedienbaar gebied krijgt een standaard `alarm_control_panel`-entiteit. **Afwezig** is volledig inschakelen, **Thuis** is deelschakeling 1 en **Nacht** is deelschakeling 2. De centrale controleert de bevoegdheid opnieuw bij elke opdracht.
 - Zones die gekoppeld zijn aan deze gebieden krijgen een binaire sensor met de actuele activatiestatus en de gekoppelde gebiedsnummers. Schakelen gebeurt per gebied. De integratie overbrugt geen afzonderlijke zones.
-- Na een herstart of verbroken paneelverbinding kun je onder **Apparaten en diensten → Aritech ATS1000A-IP → Herconfigureren** de sessie herstellen door de PIN opnieuw in te voeren. Statusmetingen vereisen een actieve sessie.
-- Bij bediening vraagt het standaard alarmpaneel opnieuw om de PIN. De integratie gebruikt die voor de sessie van de bediener.
+- Na een herstart of verbroken verbinding toont het gebied **Onbekend**. Open de alarm-entiteit, kies de gewenste stand en voer de PIN in om opnieuw te verbinden en de actie uit te voeren. Via **Herconfigureren** kun je ook alleen de meetsessie herstellen.
+- Bij elke alarmactie leest de integratie na het aanmelden de actuele gebiedsnamen. Een naamswijziging op de centrale wordt ook in HA zichtbaar. De entiteits-ID blijft gelijk en een eigen weergavenaam in HA heeft voorrang.
+- Na de actie leest HA de stand terug. Bij een fout verschijnt een melding onder **Meldingen**. Die verdwijnt na de volgende bevestigde actie voor dat gebied. Een alarmopdracht wordt alleen op verzoek van de bediener opnieuw verstuurd.
 
 Dan gelden ook de bestaande firmwarebeperkingen en paneelrechten. Gebruik bij voorkeur een normale paneelgebruiker die voor de gewenste gebieden bevoegd is. Bewaar inloggegevens buiten de repository.
 
