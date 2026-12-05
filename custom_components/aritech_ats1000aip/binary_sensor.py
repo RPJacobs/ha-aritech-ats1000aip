@@ -18,9 +18,9 @@ async def async_setup_entry(hass, entry, async_add_entities):
         entities.extend((PacBinary(pac, "online", cls.CONNECTIVITY, "PAC online"),
                          PacBinary(pac, "power", cls.POWER, "PAC netspanning")))
         for area in entry.data["areas"]:
-            index = area["index"]
-            entities.extend((PacBinary(pac, "smoke", cls.SMOKE, f"PAC rook gebied {index}", index),
-                             PacBinary(pac, "moisture", cls.MOISTURE, f"PAC water gebied {index}", index)))
+            index, name = area["index"], area["name"]
+            entities.extend((PacBinary(pac, "smoke", cls.SMOKE, f"PAC rook · {name}", index),
+                             PacBinary(pac, "moisture", cls.MOISTURE, f"PAC water · {name}", index)))
     async_add_entities(entities)
 
 
@@ -48,7 +48,11 @@ class ATSZone(CoordinatorEntity, BinarySensorEntity):
         self._attr_extra_state_attributes = {"ats_area_numbers": list(zone["areas"])}
         info = coordinator.entry.data
         self._attr_unique_id = f"{info['serial']}-zone-{self.index}"
-        self._attr_device_info = {"identifiers": {(DOMAIN, info["serial"])}}
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, info["serial"])},
+            "name": info["name"], "manufacturer": "Aritech",
+            "model": info["model"], "sw_version": info["firmware"],
+        }
 
     @property
     def available(self):

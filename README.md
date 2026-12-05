@@ -13,10 +13,11 @@ Gebruik **Open in HACS** om de integratie als aangepaste repository te openen. I
 1. Kopieer `custom_components/aritech_ats1000aip` naar `custom_components` in je Home Assistant-configuratiemap en herstart Home Assistant.
 2. Ga naar **Instellingen → Apparaten en diensten → Integratie toevoegen** en kies **Aritech ATS1000A-IP**.
 3. Vul het IP-adres en de TCP-poort van je centrale in. De standaardpoort is **32000**. De integratie controleert dat adres en toont het model en de firmware voordat je de sleutel invoert.
-4. Vul de 24-cijferige encryptiesleutel en de viercijferige PIN van een bevoegd paneelaccount in.
-5. Wil je zones volgen? Kies **PIN voor zonemonitoring opslaan** en gebruik een apart paneelaccount dat alleen leesrechten heeft voor de gewenste zones. Bij een bestaande installatie kun je dit via **Herconfigureren** inschakelen of weer uitzetten.
+4. Vul de 24-cijferige encryptiesleutel en de viercijferige PIN van de centrale in. Wil je zones volgen, gebruik dan een paneelaccount met leesrechten en vink **Deze PIN bewaren voor zonemonitoring** aan. Zonder vinkje gebruikt Home Assistant de ingevoerde PIN eenmalig om de bedienbare gebieden te vinden.
 
 Home Assistant bewaart de sleutel en, als je daarvoor kiest, de aparte PIN voor zonemonitoring in de integratieconfiguratie. Je bedienings-PIN wordt alleen gebruikt voor de aanmelding op dat moment. Een standaardsleutel of standaard-PIN geeft een waarschuwing bij **Instellingen → Systeem → Reparaties**. Er worden geen adressen op het netwerk gescand en er worden geen pincodes automatisch geraden.
+
+Gebruik bij een bestaande installatie **Configureren → Zonemonitoring** om de lees-PIN te wijzigen of te verwijderen. De integratie gebruikt het al ingestelde adres en de sleutel. Onder **Herconfigureren** staat de huidige encryptiesleutel ingevuld. Home Assistant verbreekt de bestaande sessie met de centrale en pauzeert de zonepeiling zolang je deze instellingen wijzigt.
 
 ## Bediening
 
@@ -24,7 +25,7 @@ Home Assistant bewaart de sleutel en, als je daarvoor kiest, de aparte PIN voor 
 - Met een opgeslagen lees-PIN krijgt iedere zone die dat account kan uitlezen een binaire sensor met de activatiestatus en, als de centrale die gegevens vrijgeeft, de gekoppelde gebiedsnummers. Home Assistant vraagt de zonestatus iedere drie seconden op via één gedeelde meetsessie. Zonder opgeslagen lees-PIN levert de integratie geen zonesensoren. De optionele PAC-sensoren werken onafhankelijk daarvan.
 - Zonder lees-PIN kan de gebiedsstatus na een herstart of verbroken verbinding **Onbekend** zijn totdat de centrale opnieuw is uitgelezen of een PAC-melding binnenkomt.
 - Bij elke alarmactie leest de integratie na het aanmelden de actuele gebiedsnamen. Een naamswijziging op de centrale wordt ook in HA zichtbaar. De entiteits-ID blijft gelijk en een eigen weergavenaam in HA heeft voorrang.
-- Na de actie leest HA de stand terug. Bij een fout verschijnt een melding onder **Meldingen**. Die verdwijnt na de volgende bevestigde actie voor dat gebied. Een alarmopdracht wordt alleen op verzoek van de bediener opnieuw verstuurd.
+- Na de actie leest HA de stand terug. Bij een tijdelijke verbindingsfout vóór het versturen probeert HA de aanmelding één keer opnieuw. Bij een fout verschijnt een melding met de gebiedsnaam. Die verdwijnt na de volgende bevestigde actie voor dat gebied. Een verstuurde alarmopdracht wordt alleen op verzoek van de bediener opnieuw verstuurd.
 
 Dan gelden ook de bestaande firmwarebeperkingen en paneelrechten. Gebruik bij voorkeur een normale paneelgebruiker die voor de gewenste gebieden bevoegd is. Bewaar inloggegevens buiten de repository.
 
@@ -38,7 +39,7 @@ De protocoltests verbinden alleen met een lokale testcentrale en sturen geen opd
 
 ## PAC voor SIA+
 
-Via **Configureren** op de Aritech-integratie kun je een eigen PAC voor het Osborne-Hoffman-protocol (OH over TCP) inschakelen. Vul dezelfde poort, hetzelfde SIA-account en hetzelfde testinterval in als op de centrale. De ontvanger accepteert verbindingen van het ingestelde paneeladres. Bij migratie moet de vorige ontvanger op die poort eerst uitgeschakeld zijn. Een bestaande OH-configuratie kan de formulierwaarden leveren. De PAC werkt ook als de bedieningssessie met de PIN is gesloten.
+Via **Configureren → PAC voor SIA+ (OH)** kun je een eigen PAC voor het Osborne-Hoffman-protocol (OH over TCP) inschakelen. Vul dezelfde poort, hetzelfde SIA-account en hetzelfde testinterval in als op de centrale. De ontvanger accepteert verbindingen van het ingestelde paneeladres. Bij migratie moet de vorige ontvanger op die poort eerst uitgeschakeld zijn. Een bestaande OH-configuratie kan de formulierwaarden leveren. De PAC werkt ook als de bedieningssessie met de PIN is gesloten.
 
 - **PAC online** en **PAC laatste online-test** volgen de ontvangen RP-testmeldingen. Na het ingestelde interval plus 30 seconden zonder test wordt de verbinding als offline getoond.
 - **PAC laatste melding** toont de gebeurteniscode, omschrijving en de namen die de centrale in SIA+ meestuurt. De periodieke test laat deze melding staan. Per gebied toont **PAC schakelmelding** het laatst gemelde in- of uitschakelen met tijd en namen. Op de alarm-entiteit staan de gegevens ook als attributen.

@@ -5,7 +5,7 @@ import unittest
 
 from custom_components.aritech_ats1000aip.area import AreaState
 from custom_components.aritech_ats1000aip.framing import checked_payload, crc16, frame, FrameReader
-from custom_components.aritech_ats1000aip.protocol import Client, PanelError, Zone, crypt, panel_key
+from custom_components.aritech_ats1000aip.protocol import Area, Client, PanelError, Zone, crypt, panel_key
 
 KEY = "246824682468246824682468"
 PIN = "2468"
@@ -29,7 +29,7 @@ def names(kind: int, name: bytes):
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
-    async def run_panel(self, revoke=False, zone_mask_denied=False, monitor=False):
+    async def run_panel(self, revoke=False, zone_mask_denied=False, monitor=False, arm_mode="away"):
         errors = []
         completed = asyncio.Event()
         actions = [
@@ -51,6 +51,13 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         if monitor:
             actions = actions[:4] + [
                 ("c006060b060000000101000a" + PIN.encode().hex(), VOID),
+                ("c01a020000", bytes.fromhex("a01b020f")),
+                ("c0180200030001", names(2, b"House") + b"Gebied 2".ljust(16, b"\0")
+                 + bytes(16) + b"Restricted".ljust(16, b"\0")),
+                ("c0cb0200030001", bytes.fromhex("a03102000104") + bytes(9)),
+                ("c0cb0200030002", bytes.fromhex("a03102000204") + bytes(9)),
+                ("c0cb0200030003", bytes.fromhex("a03102000301") + bytes(9)),
+                ("c0cb0200030004", bytes.fromhex("f000000002")),
                 ("c01a010000", bytes.fromhex("a01b0103")),
                 ("c0180100030001", names(1, b"Front door") + b"Restricted".ljust(16, b"\0")),
             ]
@@ -82,11 +89,13 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 ("c0180100030101", bytes.fromhex("f00000ffff")),
             ]
         if not revoke and not monitor:
+            opcode, status = {"away": ("05", "01"), "home": ("04", "02")}[arm_mode]
             actions.extend([
-                ("c0cc0500040100", bytes.fromhex("a000030102")),
+                ("c0cc" + opcode + "00040100", bytes.fromhex("a000030102")),
                 ("c0cf5100030102", BOOL_OK),
-                ("c0ce0000030102", bytes.fromhex("a020000504")),
+                ("c0ce0000030102", bytes.fromhex("a02000" + opcode + "04")),
                 ("c0cd0000030102", VOID),
+                ("c0cb0200030001", bytes.fromhex("a031020001" + status) + bytes(9)),
                 ("c0c80000030001", bytes.fromhex("a02002000107000000")),
                 ("c0cc0300040100", bytes.fromhex("a000030304")),
                 ("c0cf3100030304", BOOL_OK),
@@ -135,6 +144,11 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(identity.model, "ATS1000AIP")
                 if monitor:
                     known = [Zone(1, "Door from setup", (1,)), Zone(3, "Garage", (2,))]
+                    areas = await client.monitor_areas(known if zone_mask_denied else ())
+                    expected = [Area(1, "House", None), Area(3, "Area 3", None)]
+                    if zone_mask_denied:
+                        expected.insert(1, Area(2, "Gebied 2", None))
+                    self.assertEqual(areas, expected)
                     zones = await client.monitor_zones(known)
                     first_name = known[0].name if zone_mask_denied else "Front door"
                     self.assertEqual(zones, [Zone(1, first_name, (1,)), known[1]])
@@ -154,7 +168,9 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                         with self.assertRaisesRegex(PanelError, "no permission"):
                             await client.command(1, "away")
                     else:
-                        await client.command(1, "away")
+                        await client.command(1, arm_mode)
+                        expected_state = AreaState.ARMED_HOME if arm_mode == "home" else AreaState.ARMED_AWAY
+                        self.assertEqual(await client.area_state(1), expected_state)
                         await client.command(1, "disarm")
             finally:
                 await client.close()
@@ -164,6 +180,9 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_login_read_arm_and_disarm(self):
         await self.run_panel()
+
+    async def test_home_partial_set_and_returned_state(self):
+        await self.run_panel(arm_mode="home")
 
     async def test_rights_are_rechecked_before_command(self):
         await self.run_panel(revoke=True)

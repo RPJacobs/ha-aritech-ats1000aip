@@ -2,18 +2,15 @@
 
 from asyncio import CancelledError
 
-from .const import PENDING_CLIENTS, PLATFORMS
+from .const import PENDING_AREA_STATES, PLATFORMS
 
 
 async def async_setup_entry(hass, entry) -> bool:
     from homeassistant.const import EVENT_HOMEASSISTANT_STOP
-    from .coordinator import Coordinator
-    pending = hass.data.setdefault(PENDING_CLIENTS, {})
-    client = pending.pop(entry.data["serial"], None)
-    if client and entry.data.get("monitor_pin"):
-        await client.close()
-        client = None
-    coordinator = Coordinator(hass, entry, client)
+    from .coordinator import Coordinator, Snapshot
+    pending = hass.data.setdefault(PENDING_AREA_STATES, {})
+    initial_areas = pending.pop(entry.data["serial"], {})
+    coordinator = Coordinator(hass, entry, None)
     entry.runtime_data = coordinator
     if settings := entry.options.get("pac"):
         from .pac import Pac
@@ -24,8 +21,10 @@ async def async_setup_entry(hass, entry) -> bool:
             await coordinator.pac.close()
 
     try:
-        if client or coordinator.monitor_pin:
+        if coordinator.monitor_pin:
             await coordinator.async_refresh()
+        elif initial_areas:
+            coordinator.async_set_updated_data(Snapshot(initial_areas, {}))
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         if coordinator.pac is not None:
             await coordinator.pac.start()

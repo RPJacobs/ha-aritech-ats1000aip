@@ -10,47 +10,45 @@
         }
       },
       "reconfigure": {
-        "title": "Opnieuw verbinden of adres wijzigen",
-        "description": "Controleer het adres van de centrale of pas aan of Home Assistant de zones met een opgeslagen lees-PIN uitleest.",
+        "title": "Verbinding met de centrale",
+        "description": "De huidige encryptiesleutel is ingevuld. Je kunt het adres, de poort of de sleutel aanpassen. De lees-PIN wijzig je via Configureren → Zonemonitoring.",
         "data": {
           "host": "IP-adres",
-          "port": "TCP-poort"
+          "port": "TCP-poort",
+          "key": "24-cijferige encryptiesleutel"
         }
       },
       "key": {
         "title": "Encryptiesleutel",
-        "description": "Gevonden {model}, firmware {firmware}. Vul de 24-cijferige sleutel in. Laat de sleutel bij opnieuw verbinden leeg om de huidige sleutel te behouden.",
+        "description": "Gevonden {model}, firmware {firmware}. Vul de 24-cijferige sleutel van de centrale in.",
         "data": {
           "key": "Encryptiesleutel"
         }
       },
       "pin": {
-        "title": "PIN voor alarmbediening",
-        "description": "Voer je bedienings-PIN eenmaal in om je beschikbare gebieden te vinden. Home Assistant bewaart deze PIN niet. Schakel zonemonitoring in om in de volgende stap een aparte lees-PIN op te geven.",
+        "title": "Aritech-pincode",
+        "description": "Voer de viercijferige PIN van de centrale in. Home Assistant gebruikt deze eenmalig voor de installatie als je de PIN niet opslaat.",
         "data": {
-          "pin": "PIN voor alarmbediening",
-          "save_monitor_pin": "PIN voor zonemonitoring opslaan"
-        }
-      },
-      "monitor_pin": {
-        "title": "PIN voor zonemonitoring",
-        "description": "Gebruik een aparte gebruiker van de centrale met alleen leesrechten voor de zonestatus. Home Assistant bewaart deze PIN in de integratie-instellingen om de zones uit te lezen. Laat de PIN leeg om zonder zonesensoren verder te gaan.",
-        "data": {
-          "monitor_pin": "PIN van de gebruiker met leesrechten"
+          "pin": "Pincode van de centrale",
+          "save_monitor_pin": "Deze PIN bewaren voor zonemonitoring"
+        },
+        "data_description": {
+          "save_monitor_pin": "Gebruik hiervoor een paneelgebruiker met leesrechten. Bij bediening voer je steeds de PIN van een bevoegd bedieningsaccount in."
         }
       }
     },
     "error": {
       "invalid_host": "Voer een geldig IPv4- of IPv6-adres in.",
-      "cannot_identify": "Op dit adres en deze poort antwoordt geen ondersteunde ATS1000A-IP.",
+      "cannot_identify": "Home Assistant kon de ATS1000A-IP op dit adres en deze poort niet uitlezen. Controleer het adres en sluit eventuele andere sessies met de centrale.",
+      "connection_changed": "De verbindingsinstellingen zijn intussen gewijzigd. Open Herconfigureren opnieuw.",
       "invalid_key": "Voer precies 24 cijfers in.",
       "invalid_pin": "Voer precies vier cijfers in.",
       "authentication_failed": "De centrale weigert de PIN of de gevraagde toegang.",
       "cannot_read": "Aanmelden of uitlezen is mislukt. Controleer de sleutel en de verbinding.",
       "no_areas": "De centrale geeft voor deze gebruiker geen bedienbare gebieden terug.",
-      "separate_monitor_pin": "Voer de PIN van een aparte gebruiker met alleen leesrechten in.",
+      "separate_control_pin": "Gebruik hier de PIN van een gebruiker die het alarm mag bedienen.",
       "monitor_access_denied": "De centrale weigert de monitorsessie. Controleer de PIN en of deze gebruiker leesrechten voor de zonestatus heeft.",
-      "no_monitor_zones": "Deze gebruiker kan van geen enkele zone de status lezen. Controleer de zonerechten of laat de PIN leeg."
+      "no_monitor_zones": "Deze gebruiker kan van geen enkele zone de status lezen. Controleer de zonerechten."
     },
     "abort": {
       "already_configured": "Deze centrale is al toegevoegd.",
@@ -67,6 +65,21 @@
   "options": {
     "step": {
       "init": {
+        "title": "Aritech-instellingen",
+        "menu_options": {
+          "monitoring": "Zonemonitoring",
+          "pac": "PAC voor SIA+ (OH)"
+        }
+      },
+      "monitoring": {
+        "title": "Zonemonitoring",
+        "description": "Gebruik de PIN van een aparte gebruiker met leesrechten voor de zonestatus. Laat het PIN-veld leeg om de huidige lees-PIN te behouden. Als je zonemonitoring uitzet, verwijdert Home Assistant de opgeslagen lees-PIN.",
+        "data": {
+          "enabled": "Zonemonitoring inschakelen",
+          "monitor_pin": "Lees-PIN"
+        }
+      },
+      "pac": {
         "title": "PAC voor SIA+ (OH)",
         "description": "Gebruik de poort en het account van de centrale. Schakel eerst de vorige ontvanger uit. Kies aan welk gebied meldingen zonder gebiedsnummer worden gekoppeld, of laat dit leeg.",
         "data": {
@@ -80,9 +93,17 @@
       }
     },
     "error": {
+      "invalid_pin": "Voer de viercijferige PIN van de gebruiker met leesrechten in.",
+      "monitor_access_denied": "De centrale weigert de monitorsessie. Controleer de lees-PIN en de toegang tot de zonestatus.",
+      "monitor_unavailable": "Zonemonitoring testen is mislukt. Controleer de verbinding met de centrale.",
+      "no_monitor_zones": "Deze gebruiker kan van geen enkele zone de status lezen.",
+      "connection_changed": "De verbinding is intussen gewijzigd. Probeer opnieuw met de huidige instellingen.",
       "invalid_account": "Gebruik een hexadecimaal account van 3 tot 16 tekens.",
       "receiver_in_use": "Schakel eerst de andere ontvanger op deze poort uit.",
       "invalid_pac_key": "Gebruik een SIA-sleutel van 16, 24 of 32 ASCII-tekens."
+    },
+    "abort": {
+      "monitoring_saved": "Zonemonitoring opgeslagen."
     }
   }
 }

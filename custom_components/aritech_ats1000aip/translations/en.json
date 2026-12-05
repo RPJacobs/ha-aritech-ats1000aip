@@ -10,47 +10,45 @@
         }
       },
       "reconfigure": {
-        "title": "Reconnect or change address",
-        "description": "Check the panel address or change whether Home Assistant polls zones using a saved read-only PIN.",
+        "title": "Panel connection",
+        "description": "The current encryption key is prefilled. You can change the panel address, port, or key. To change the read-only PIN, use Configure → Zone monitoring.",
         "data": {
           "host": "IP address",
-          "port": "TCP port"
+          "port": "TCP port",
+          "key": "24-digit encryption key"
         }
       },
       "key": {
         "title": "Encryption key",
-        "description": "Found {model}, firmware {firmware}. Enter the 24-digit panel encryption key. When reconnecting, leave the key blank to use the current setting.",
+        "description": "Found {model}, firmware {firmware}. Enter the panel's 24-digit encryption key.",
         "data": {
           "key": "Encryption key"
         }
       },
       "pin": {
-        "title": "Alarm control PIN",
-        "description": "Enter your alarm control PIN once to find the areas you can operate. Home Assistant will not save this PIN. Enable zone monitoring to provide a separate read-only PIN in the next step.",
+        "title": "Aritech PIN",
+        "description": "Enter the panel's four-digit PIN. If you do not save it, Home Assistant uses it once for setup.",
         "data": {
-          "pin": "Alarm control PIN",
-          "save_monitor_pin": "Save a PIN for zone monitoring"
-        }
-      },
-      "monitor_pin": {
-        "title": "Zone monitoring PIN",
-        "description": "Use a separate panel user with read-only access to the zone status. Home Assistant saves this PIN in the integration settings to poll the zones. Leave it blank to continue without zone sensors.",
-        "data": {
-          "monitor_pin": "Read-only user PIN"
+          "pin": "Panel PIN",
+          "save_monitor_pin": "Save this PIN for zone monitoring"
+        },
+        "data_description": {
+          "save_monitor_pin": "Use a panel user with read access. When operating the alarm, always enter the PIN of a user with control rights."
         }
       }
     },
     "error": {
       "invalid_host": "Enter a valid IPv4 or IPv6 address.",
-      "cannot_identify": "No supported ATS1000A-IP replied at that address and port.",
+      "cannot_identify": "Home Assistant could not read the ATS1000A-IP at that address and port. Check the address and close any other sessions with the panel.",
+      "connection_changed": "The connection settings changed in the meantime. Open Reconfigure again.",
       "invalid_key": "Enter exactly 24 digits.",
       "invalid_pin": "Enter exactly four digits.",
       "authentication_failed": "The ATS panel refused the PIN or the requested access.",
       "cannot_read": "The panel could not be authenticated or read. Check the key and connection.",
       "no_areas": "The panel did not report any areas that this user can control.",
-      "separate_monitor_pin": "Enter the PIN of a separate read-only user.",
+      "separate_control_pin": "Enter the PIN of a user who can operate the alarm.",
       "monitor_access_denied": "The panel refused the monitoring session. Check the PIN and make sure this user has read-only access to the zone status.",
-      "no_monitor_zones": "This user could not read the status of any zones. Check the user’s zone access or leave the PIN blank."
+      "no_monitor_zones": "This user could not read the status of any zones. Check the user’s zone access."
     },
     "abort": {
       "already_configured": "This ATS panel is already configured.",
@@ -67,6 +65,21 @@
   "options": {
     "step": {
       "init": {
+        "title": "Aritech settings",
+        "menu_options": {
+          "monitoring": "Zone monitoring",
+          "pac": "SIA+ monitoring station (OH)"
+        }
+      },
+      "monitoring": {
+        "title": "Zone monitoring",
+        "description": "Use the PIN of a separate user with read access to zone status. Leave the PIN field blank to keep the current PIN. Turning off zone monitoring removes the saved PIN from Home Assistant.",
+        "data": {
+          "enabled": "Enable zone monitoring",
+          "monitor_pin": "Read-only PIN"
+        }
+      },
+      "pac": {
         "title": "SIA+ monitoring station (OH)",
         "description": "Use the account and port configured on the panel. Disable the previous receiver before enabling this one. Select the area for reports without an area number, or leave unassigned.",
         "data": {
@@ -80,9 +93,17 @@
       }
     },
     "error": {
+      "invalid_pin": "Enter the four-digit PIN of the read-only user.",
+      "monitor_access_denied": "The panel refused the monitoring session. Check the read-only PIN and access to zone status.",
+      "monitor_unavailable": "Could not test zone monitoring. Check the connection to the panel.",
+      "no_monitor_zones": "This user could not read the status of any zones.",
+      "connection_changed": "The connection was changed in the meantime. Try again with the current settings.",
       "invalid_account": "Use a 3–16 character hexadecimal account.",
       "receiver_in_use": "Disable the other receiver on this port first.",
       "invalid_pac_key": "Use a 16, 24 or 32 character ASCII SIA key."
+    },
+    "abort": {
+      "monitoring_saved": "Zone monitoring saved."
     }
   }
 }

@@ -26,6 +26,7 @@ CONTROL_LOGIN = bytes.fromhex("c006060b060100010101010a")
 MONITOR_LOGIN = bytes.fromhex("c006060b060000000101000a")
 UNAVAILABLE_FAULTS = {1, 2, 3, 65535}
 FULL_ZONE_REFRESH_POLLS = 20
+MONITOR_AREA_LIMIT = 4  # Model limit from the TITAN ATS1000AIP definition.
 CONTROL = {
     "away": (0x05, 0x01, (1284, 1285)),
     "home": (0x04, 0x02, (1028, 1029)),
@@ -58,7 +59,7 @@ class Identity:
 class Area:
     index: int
     name: str
-    rights: int
+    rights: int | None
 
 
 @dataclass(frozen=True)
@@ -289,6 +290,29 @@ class Client:
                     configured.append(area)
             areas = configured
         return areas, zones
+
+    async def monitor_areas(self, known_zones: Iterable[Zone] = ()) -> list[Area]:
+        """Find readable partitions without using the PIN to request control rights."""
+        names = await self.area_names()
+        linked_areas = {area for zone in known_zones for area in zone.areas}
+        areas = []
+        for index in range(1, MONITOR_AREA_LIMIT + 1):
+            try:
+                state = await self.area_state(index)
+            except PanelFault as err:
+                if err.number not in UNAVAILABLE_FAULTS:
+                    raise
+                continue
+            if state is None:
+                continue
+
+            name = names.get(index) or ""
+            default_name = not name or name.casefold() in {f"area {index}", f"gebied {index}"}
+            # The panel can also report its unused secondary partitions as disarmed.
+            if index > 1 and state is AreaState.DISARMED and default_name and index not in linked_areas:
+                continue
+            areas.append(Area(index, name or f"Area {index}", None))
+        return areas
 
     async def monitor_zones(self, known_zones: Iterable[Zone] = ()) -> list[Zone]:
         """List zones for which the monitor session can actually read a status."""

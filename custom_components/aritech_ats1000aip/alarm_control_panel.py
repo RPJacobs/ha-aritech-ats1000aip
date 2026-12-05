@@ -37,9 +37,11 @@ class ATSAlarm(CoordinatorEntity, AlarmControlPanelEntity):
             "model": info["model"], "sw_version": info["firmware"],
         }
         features = AlarmControlPanelEntityFeature(0)
-        if area["rights"] & 1:
+        rights = area["rights"]
+        # A monitoring setup sees area status; operation rights are checked with the supplied PIN.
+        if rights is None or rights & 1:
             features |= AlarmControlPanelEntityFeature.ARM_AWAY
-        if area["rights"] & 2:
+        if rights is None or rights & 2:
             features |= AlarmControlPanelEntityFeature.ARM_HOME | AlarmControlPanelEntityFeature.ARM_NIGHT
         self._attr_supported_features = features
 
@@ -91,13 +93,13 @@ class ATSAlarm(CoordinatorEntity, AlarmControlPanelEntity):
     @property
     def alarm_state(self) -> AlarmControlPanelState | None:
         data = self.coordinator.data
-        if self.coordinator.last_update_success and data:
-            if state := data.areas.get(self.index):
-                return AlarmControlPanelState(state.value)
+        direct = data.areas.get(self.index) if self.coordinator.last_update_success and data else None
+        if direct and (self.coordinator.client is not None or self.coordinator.monitor_pin):
+            return AlarmControlPanelState(direct.value)
         pac = self.coordinator.pac
         if pac and pac.online and (state := pac.area_states.get(self.index)):
             return AlarmControlPanelState(state)
-        return None
+        return AlarmControlPanelState(direct.value) if direct else None
 
     async def async_alarm_arm_away(self, code=None):
         await self.coordinator.operate(self.index, "away", code)

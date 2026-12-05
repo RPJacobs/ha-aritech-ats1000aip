@@ -11,7 +11,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
         async_add_entities([
             LastTest(pac, "test", "PAC laatste online-test"),
             LastReport(pac, "log", "PAC laatste melding"),
-            *(SwitchReport(pac, a["index"]) for a in entry.data["areas"]),
+            *(SwitchReport(pac, area) for area in entry.data["areas"]),
         ])
 
 
@@ -42,9 +42,9 @@ class LastReport(PacEntity, SensorEntity):
 
 
 class SwitchReport(LastReport):
-    def __init__(self, pac, index):
-        super().__init__(pac, f"switch-{index}", f"PAC schakelmelding gebied {index}")
-        self.index = index
+    def __init__(self, pac, area):
+        self.index = area["index"]
+        super().__init__(pac, f"switch-{self.index}", f"PAC schakelmelding · {area['name']}")
 
     @property
     def report(self):

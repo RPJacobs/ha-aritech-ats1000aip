@@ -8,16 +8,19 @@ import logging
 from time import monotonic
 
 from homeassistant.components import persistent_notification
+from homeassistant.config_entries import SOURCE_RECONFIGURE
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .area import AreaState
 from .const import DOMAIN
+from .framing import FrameError
 from .protocol import Client, PanelError, PanelFault, valid_pin
 
 LOGGER = logging.getLogger(__name__)
 ZONE_POLL_INTERVAL = 3
 MAX_MONITOR_RETRY_INTERVAL = 60
+CONTROL_SESSION_RELEASE_DELAY = 0.5
 
 
 @dataclass(frozen=True)
@@ -47,6 +50,13 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         self._closed = True
         async with self.lock:
             await self._close()
+
+    async def async_disconnect(self):
+        """Release the panel connection when the reconfiguration form opens."""
+        async with self.lock:
+            await self._close()
+            if not self._closed:
+                self.async_set_updated_data(Snapshot({}, {}))
 
     @asynccontextmanager
     async def async_suspend_for_setup(self):
@@ -114,10 +124,19 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         async with self.lock:
             if self._closed:
                 return Snapshot({}, {})
+            if self.hass.config_entries.flow.async_progress_by_handler(
+                DOMAIN,
+                include_uninitialized=True,
+                match_context={"source": SOURCE_RECONFIGURE, "entry_id": self.entry.entry_id},
+            ):
+                await self._close()
+                return Snapshot({}, {})
             try:
                 if self.monitor_pin:
                     return await self._monitor_snapshot()
-                return Snapshot(await self._read_areas(), {}) if self.client else Snapshot({}, {})
+                if self.client:
+                    return Snapshot(await self._read_areas(), {})
+                return self.data if self.last_update_success and self.data else Snapshot({}, {})
             except PanelError as err:
                 if self.monitor_pin:
                     self._delay_monitor_retry("De verbinding voor zonemonitoring is verbroken.")
@@ -138,20 +157,39 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
                 self.entry, data={**self.entry.data, "areas": updated}
             )
 
+    async def _prepare_control(self, code):
+        if self.client is not None:
+            await self._close()
+            await asyncio.sleep(CONTROL_SESSION_RELEASE_DELAY)
+        attempt = 0
+        while True:
+            try:
+                self.client = await self._connect(code)
+                return
+            except PanelError as err:
+                await self._close()
+                if attempt == 0 and not isinstance(err, PanelFault) and isinstance(
+                    err.__cause__, (OSError, asyncio.TimeoutError, FrameError)
+                ):
+                    attempt += 1
+                    await asyncio.sleep(CONTROL_SESSION_RELEASE_DELAY)
+                    continue
+                detail = str(err)
+                if isinstance(err, PanelFault) and err.number == 6:
+                    detail = "De centrale heeft de pincode geweigerd."
+                elif isinstance(err.__cause__, ConnectionResetError):
+                    detail = "De centrale heeft de TCP-verbinding afgebroken. Controleer of er nog een andere sessie actief is."
+                raise HomeAssistantError(
+                    f"Aanmelden bij de centrale mislukt. Er is geen alarmopdracht verstuurd. ({detail})"
+                ) from err
+
     async def _operate(self, index, operation, code):
         zones = self.data.zones if self.monitor_pin and self.last_update_success and self.data else {}
-        await self._close()
         try:
-            self.client = await self._connect(code)
-            names = await self.client.area_names()
-        except PanelError as err:
-            await self._close()
+            await self._prepare_control(code)
+        except HomeAssistantError:
             self.async_set_updated_data(Snapshot({}, zones))
-            raise HomeAssistantError(
-                f"Aanmelden of uitlezen mislukt. Er is geen alarmopdracht verstuurd. "
-                f"Probeer opnieuw met je pincode. ({err})"
-            ) from err
-        self._update_area_names(names)
+            raise
 
         # Send once. A missing reply does not establish whether the panel acted.
         command_error = None
@@ -168,7 +206,15 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
                 "De gebiedsstatus kon na de bediening niet worden gelezen. "
                 "Controleer de stand van de centrale voordat je opnieuw probeert."
             ) from err
-        self.async_set_updated_data(Snapshot(areas, zones))
+        # Names are optional metadata. Keep the confirmed status if their read fails.
+        try:
+            self._update_area_names(await self.client.area_names())
+        except PanelFault:
+            pass
+        except PanelError:
+            await self._close()
+        finally:
+            self.async_set_updated_data(Snapshot(areas, zones))
         if command_error is not None:
             raise HomeAssistantError(
                 f"De centrale heeft de opdracht niet bevestigd. Controleer de gebiedsstatus "
@@ -202,8 +248,13 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
                     if self.monitor_pin:
                         await self._close()
             except HomeAssistantError as err:
+                name = next(
+                    (area["name"] for area in self.entry.data["areas"]
+                     if area["index"] == index and area.get("name")),
+                    f"Gebied {index}",
+                )
                 persistent_notification.async_create(
-                    self.hass, str(err), f"Aritech · gebied {index}", notification_id
+                    self.hass, str(err), f"Aritech · {name}", notification_id
                 )
                 raise
             except asyncio.CancelledError:

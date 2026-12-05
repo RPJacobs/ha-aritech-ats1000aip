@@ -4,7 +4,7 @@ import asyncio
 from importlib.util import find_spec
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, MagicMock, Mock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
 from custom_components.aritech_ats1000aip.area import AreaState
 
@@ -23,6 +23,7 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
             "areas": [{"index": 1, "name": "Old", "rights": 7}], "zones": [],
         })
         hass = MagicMock(loop=asyncio.get_running_loop(), is_stopping=False)
+        hass.config_entries.flow.async_progress_by_handler.return_value = []
         hass.config_entries.async_update_entry.side_effect = (
             lambda entry, *, data: setattr(entry, "data", data)
         )
@@ -70,10 +71,85 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.notify.async_create.call_args.args[-1],
                          self.notify.async_dismiss.call_args.args[-1])
 
+    def transport_error(self):
+        error = PanelError("Invalid or missing ATS response")
+        error.__cause__ = asyncio.TimeoutError()
+        return error
+
+    async def test_home_retries_transient_preflight_login_and_sends_one_command(self):
+        previous, transient, ready = self.client(), self.client(), self.client(AreaState.ARMED_HOME)
+        self.coord.client = previous
+        transient.login.side_effect = self.transport_error()
+        self.open.side_effect = [transient, ready]
+        pause = self.enterContext(patch.object(coordinator.asyncio, "sleep", new_callable=AsyncMock))
+
+        await self.alarm.async_alarm_arm_home("4321")
+
+        previous.close.assert_awaited_once()
+        transient.close.assert_awaited_once()
+        previous.command.assert_not_awaited()
+        transient.command.assert_not_awaited()
+        ready.command.assert_awaited_once_with(1, "home")
+        self.assertEqual(self.open.await_count, 2)
+        self.assertEqual(pause.await_count, 2)
+        pause.assert_awaited_with(coordinator.CONTROL_SESSION_RELEASE_DELAY)
+        self.assertEqual(self.alarm.alarm_state.value, "armed_home")
+
+    async def test_home_reports_login_failure_after_one_retry(self):
+        first, second = self.client(), self.client()
+        first.login.side_effect = self.transport_error()
+        second.login.side_effect = self.transport_error()
+        self.open.side_effect = [first, second]
+        pause = self.enterContext(patch.object(coordinator.asyncio, "sleep", new_callable=AsyncMock))
+
+        with self.assertRaisesRegex(HomeAssistantError, "Aanmelden bij de centrale mislukt.*geen alarmopdracht verstuurd"):
+            await self.alarm.async_alarm_arm_home("4321")
+
+        self.assertEqual(self.open.await_count, 2)
+        pause.assert_awaited_once_with(coordinator.CONTROL_SESSION_RELEASE_DELAY)
+        for client in (first, second):
+            client.command.assert_not_awaited()
+            client.close.assert_awaited_once()
+
+    async def test_home_succeeds_when_optional_area_names_are_unavailable(self):
+        client = self.client(AreaState.ARMED_HOME)
+        client.area_names.side_effect = self.transport_error()
+        self.open.return_value = client
+
+        await self.alarm.async_alarm_arm_home("4321")
+
+        self.open.assert_awaited_once()
+        client.command.assert_awaited_once_with(1, "home")
+        self.assertLess(client.mock_calls.index(call.command(1, "home")),
+                        client.mock_calls.index(call.area_state(1)))
+        self.assertLess(client.mock_calls.index(call.area_state(1)), client.mock_calls.index(call.area_names()))
+        client.close.assert_awaited_once()
+        self.assertEqual(self.alarm.alarm_state.value, "armed_home")
+        self.assertEqual(self.alarm.name, "Old")
+        self.notify.async_create.assert_not_called()
+
+    async def test_rejected_operation_pin_is_not_retried(self):
+        denied = self.client()
+        denied.login.side_effect = PanelFault(6)
+        self.open.return_value = denied
+
+        with self.assertRaisesRegex(HomeAssistantError, "Aanmelden.*centrale.*pincode geweigerd"):
+            await self.alarm.async_alarm_arm_home("4321")
+
+        self.open.assert_awaited_once()
+        denied.command.assert_not_awaited()
+        denied.close.assert_awaited_once()
+
+    async def test_without_monitor_reuses_confirmed_state_without_a_connection(self):
+        confirmed = coordinator.Snapshot({1: AreaState.ARMED_HOME}, {})
+        self.coord.async_set_updated_data(confirmed)
+        self.assertEqual(await self.coord._async_update_data(), confirmed)
+        self.open.assert_not_awaited()
+
     async def test_uncertain_reply_is_never_replayed(self):
         client = self.client()
         self.open.return_value = client
-        client.command.side_effect = PanelError("No confirmation")
+        client.command.side_effect = self.transport_error()
         client.area_state.side_effect = PanelError("Disconnected")
         with self.assertRaisesRegex(HomeAssistantError, "Controleer de stand"):
             await self.alarm.async_alarm_arm_away("4321")
@@ -101,6 +177,7 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.alarm.name, "New")
         self.notify.async_dismiss.assert_not_called()
         self.notify.async_create.assert_called_once()
+        self.assertEqual(self.notify.async_create.call_args.args[-2:], ("Aritech · New", "aritech_ats1000aip_entry_area_1"))
 
     async def test_invalid_pin_does_not_open_connection(self):
         with self.assertRaisesRegex(HomeAssistantError, "viercijferige"):
@@ -128,6 +205,32 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         client.login.assert_awaited_once_with("test", "0987", monitor_only=True)
         self.assertEqual([call.args for call in client.read_zone_states.await_args_list], [([2],), ([2],)])
         client.command.assert_not_awaited()
+
+    async def test_reconfigure_disconnects_and_monitoring_resumes_after_flow_ends(self):
+        monitor = self.monitor()
+        original, resumed = self.client(), self.client()
+        original.read_zone_states.return_value = {2: False}
+        resumed.read_zone_states.return_value = {2: True}
+        self.open.side_effect = [original, resumed]
+        active = monitor.hass.config_entries.flow.async_progress_by_handler
+
+        self.assertEqual((await monitor._async_update_data()).zones, {2: False})
+        active.return_value = [{"flow_id": "reconfigure-panel"}]
+        await monitor.async_disconnect()
+
+        original.close.assert_awaited_once()
+        self.assertEqual(monitor.data, coordinator.Snapshot({}, {}))
+        self.assertEqual(await monitor._async_update_data(), coordinator.Snapshot({}, {}))
+        self.open.assert_awaited_once()
+        active.assert_called_with(
+            coordinator.DOMAIN,
+            include_uninitialized=True,
+            match_context={"source": "reconfigure", "entry_id": self.entry.entry_id},
+        )
+
+        active.return_value = []
+        self.assertEqual((await monitor._async_update_data()).zones, {2: True})
+        resumed.login.assert_awaited_once_with("test", "0987", monitor_only=True)
 
     async def test_monitor_code_never_switches_the_alarm(self):
         monitor = self.monitor()
