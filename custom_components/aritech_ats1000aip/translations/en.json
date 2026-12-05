@@ -127,5 +127,36 @@
         "0": "No area"
       }
     }
+  },
+  "entity": {
+    "event": {
+      "sia_report": {
+        "name": "SIA report",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "report": "Report",
+              "switching": "Switching report",
+              "power": "Mains power",
+              "smoke": "Smoke or fire",
+              "moisture": "Water"
+            }
+          }
+        }
+      },
+      "sia_switch": {
+        "name": "SIA switching report · {area}",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "armed": "Armed",
+              "part_armed": "Partially armed",
+              "night_armed": "Night armed",
+              "disarmed": "Disarmed"
+            }
+          }
+        }
+      }
+    }
   }
 }

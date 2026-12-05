@@ -127,5 +127,36 @@
         "0": "Geen gebied"
       }
     }
+  },
+  "entity": {
+    "event": {
+      "sia_report": {
+        "name": "SIA-melding",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "report": "Melding",
+              "switching": "Schakelmelding",
+              "power": "Netspanning",
+              "smoke": "Rook of brand",
+              "moisture": "Water"
+            }
+          }
+        }
+      },
+      "sia_switch": {
+        "name": "SIA-schakelmelding · {area}",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "armed": "Ingeschakeld",
+              "part_armed": "Deels ingeschakeld",
+              "night_armed": "Nachtstand",
+              "disarmed": "Uitgeschakeld"
+            }
+          }
+        }
+      }
+    }
   }
 }

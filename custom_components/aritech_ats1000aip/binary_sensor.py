@@ -1,6 +1,7 @@
 """Expose opt-in zone monitoring and PAC conditions."""
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
+from homeassistant.const import EntityCategory
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -65,6 +66,8 @@ class ATSZone(CoordinatorEntity, BinarySensorEntity):
 
 
 class PacBinary(PacEntity, BinarySensorEntity):
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
     def __init__(self, pac, kind, device_class, label, area=0):
         super().__init__(pac, f"{kind}-{area}", label)
         self.kind = kind

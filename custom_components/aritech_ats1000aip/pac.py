@@ -49,6 +49,7 @@ class Pac:
         self.timeout = settings["interval"] * 60 + 30
         self.default_area = settings.get("area", 0)
         self.signal = f"{DOMAIN}_pac_{entry.entry_id}"
+        self.report_signal = f"{self.signal}_report"
         self.online = None
         self.last_test = None
         self.last_event = {}
@@ -173,6 +174,8 @@ class Pac:
             for kind, codes in CONDITIONS.items():
                 if code in codes and (area or kind == "power"):
                     self.conditions[(kind, 0 if kind == "power" else area)] = codes[code]
+
+            async_dispatcher_send(self.hass, self.report_signal, report)
 
         # Preserve the event contract of the outgoing SIA integration for automations.
         payload = {key: getattr(event, key, None) for key in (

@@ -1,6 +1,7 @@
 """PAC test, latest report and per-area switching feedback."""
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
+from homeassistant.const import EntityCategory
 
 from .pac_entity import PacEntity
 
@@ -17,6 +18,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 class LastTest(PacEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     @property
     def native_value(self):
@@ -24,6 +26,10 @@ class LastTest(PacEntity, SensorEntity):
 
 
 class LastReport(PacEntity, SensorEntity):
+    # Keep existing state-based automations working when users upgrade.
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_enabled_default = False
+
     @property
     def report(self):
         return self.pac.last_event
