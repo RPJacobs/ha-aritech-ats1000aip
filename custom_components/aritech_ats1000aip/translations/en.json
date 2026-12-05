@@ -52,5 +52,26 @@
       "title": "Change the default ATS credentials",
       "description": "You entered a default encryption key or PIN. Change those credentials on the ATS panel, then reconfigure this integration."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "SIA+ monitoring station (OH)",
+        "description": "Use the account and port configured on the panel. Disable the previous receiver before enabling this one. Select the area for reports without an area number, or leave unassigned.",
+        "data": {
+          "enabled": "Enable receiver",
+          "port": "TCP port",
+          "account": "SIA account",
+          "interval": "Periodic test interval (minutes)",
+          "area": "Area for unpartitioned reports",
+          "key": "SIA encryption key (optional)"
+        }
+      }
+    },
+    "error": {
+      "invalid_account": "Use a 3–16 character hexadecimal account.",
+      "receiver_in_use": "Disable the other receiver on this port first.",
+      "invalid_pac_key": "Use a 16, 24 or 32 character ASCII SIA key."
+    }
   }
 }

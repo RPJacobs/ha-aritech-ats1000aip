@@ -25,6 +25,7 @@ class Snapshot:
 class Coordinator(DataUpdateCoordinator[Snapshot]):
     def __init__(self, hass, entry, client):
         super().__init__(hass, LOGGER, name=DOMAIN, config_entry=entry, update_interval=timedelta(seconds=15))
+        self.pac = None
         self.entry = entry
         self.client = client
         self.serial = entry.data["serial"]

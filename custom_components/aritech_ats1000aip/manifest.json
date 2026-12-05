@@ -7,7 +7,10 @@
   "documentation": "https://github.com/RPJacobs/ha-aritech-ats1000aip",
   "integration_type": "hub",
   "iot_class": "local_polling",
-  "requirements": [],
-  "version": "0.1.2",
+  "requirements": [
+    "pycryptodome>=3.20,<4",
+    "pytz>=2024.1"
+  ],
+  "version": "0.2.0",
   "config_flow": true
 }

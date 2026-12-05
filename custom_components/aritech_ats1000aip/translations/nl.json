@@ -52,5 +52,26 @@
       "title": "Wijzig de standaardgegevens van de ATS-centrale",
       "description": "Je hebt een standaardsleutel of standaard-PIN ingevoerd. Wijzig die gegevens op de centrale en herconfigureer daarna deze integratie."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "PAC voor SIA+ (OH)",
+        "description": "Gebruik de poort en het account van de centrale. Schakel eerst de vorige ontvanger uit. Kies aan welk gebied meldingen zonder gebiedsnummer worden gekoppeld, of laat dit leeg.",
+        "data": {
+          "enabled": "Ontvanger inschakelen",
+          "port": "TCP-poort",
+          "account": "SIA-account",
+          "interval": "Interval online-test (minuten)",
+          "area": "Gebied voor meldingen zonder gebiedsnummer",
+          "key": "SIA-encryptiesleutel (optioneel)"
+        }
+      }
+    },
+    "error": {
+      "invalid_account": "Gebruik een hexadecimaal account van 3 tot 16 tekens.",
+      "receiver_in_use": "Schakel eerst de andere ontvanger op deze poort uit.",
+      "invalid_pac_key": "Gebruik een SIA-sleutel van 16, 24 of 32 ASCII-tekens."
+    }
   }
 }

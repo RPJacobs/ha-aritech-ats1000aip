@@ -5,6 +5,7 @@ from homeassistant.components.alarm_control_panel import (
 )
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -37,6 +38,21 @@ class ATSAlarm(CoordinatorEntity, AlarmControlPanelEntity):
             features |= AlarmControlPanelEntityFeature.ARM_HOME | AlarmControlPanelEntityFeature.ARM_NIGHT
         self._attr_supported_features = features
 
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        if pac := self.coordinator.pac:
+            self.async_on_remove(
+                async_dispatcher_connect(self.hass, pac.signal, self.async_write_ha_state)
+            )
+
+    @property
+    def extra_state_attributes(self):
+        pac = self.coordinator.pac
+        if pac and (report := pac.switches.get(self.index)):
+            return {"pac_code": report["code"], "pac_report": report["state"],
+                    "pac_names": report["names"], "pac_received_at": report["received_at"]}
+        return {}
+
     @property
     def available(self):
         # A new user action opens its own authenticated session, even after a failure.
@@ -57,11 +73,14 @@ class ATSAlarm(CoordinatorEntity, AlarmControlPanelEntity):
 
     @property
     def alarm_state(self) -> AlarmControlPanelState | None:
-        if not self.coordinator.last_update_success or self.coordinator.client is None:
-            return None
         data = self.coordinator.data
-        state = data.areas.get(self.index) if data else None
-        return AlarmControlPanelState(state.value) if state else None
+        if self.coordinator.last_update_success and self.coordinator.client and data:
+            if state := data.areas.get(self.index):
+                return AlarmControlPanelState(state.value)
+        pac = self.coordinator.pac
+        if pac and pac.online and (state := pac.area_states.get(self.index)):
+            return AlarmControlPanelState(state)
+        return None
 
     async def async_alarm_arm_away(self, code=None):
         await self.coordinator.operate(self.index, "away", code)

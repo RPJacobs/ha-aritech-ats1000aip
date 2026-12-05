@@ -32,3 +32,15 @@ python3 -m unittest discover -s tests -v
 ```
 
 De protocoltests verbinden alleen met een lokale testcentrale en sturen geen opdrachten naar een echte centrale.
+
+## PAC voor SIA+
+
+Via **Configureren** op de Aritech-integratie kun je een eigen PAC voor het Osborne-Hoffman-protocol (OH over TCP) inschakelen. Vul dezelfde poort, hetzelfde SIA-account en hetzelfde testinterval in als op de centrale. De ontvanger accepteert verbindingen van het ingestelde paneeladres. Bij migratie moet de vorige ontvanger op die poort eerst uitgeschakeld zijn. Een bestaande OH-configuratie kan de formulierwaarden leveren. De PAC werkt ook als de bedieningssessie met de PIN is gesloten.
+
+- **PAC online** en **PAC laatste online-test** volgen de ontvangen RP-testmeldingen. Na het ingestelde interval plus 30 seconden zonder test wordt de verbinding als offline getoond.
+- **PAC laatste melding** toont de gebeurteniscode, omschrijving en de namen die de centrale in SIA+ meestuurt. De periodieke test laat deze melding staan. Per gebied toont **PAC schakelmelding** het laatst gemelde in- of uitschakelen met tijd en namen. Op de alarm-entiteit staan de gegevens ook als attributen.
+- Meldingen met gebiedsnummer blijven bij dat gebied. Voor berichten zonder gebiedsnummer kun je in de opties één gebied aanwijzen. Een gebruikersnummer in de berichttekst is geen gebiedsnummer.
+- Rechtstreekse statusuitlezing heeft voorrang. Zonder bedieningssessie kan een expliciete PAC-melding de stand bijwerken zolang de testverbinding online is. Een algemene deelschakelmelding verschijnt als **Deels ingeschakeld** bij de PAC. Zij bepaalt niet of op de centrale stand Thuis of Nacht is gebruikt.
+- De ontvanger publiceert geaccepteerde meldingen ook op de bestaande HA-gebeurtenis `sia_event_<poort>_<account>`. Netspanning, rook en water krijgen aparte binaire sensoren. Een PAC-schakelmelding kan ook door bediening op het paneel zelf zijn veroorzaakt.
+
+De OH-ontvanger gebruikt de MIT-gelicentieerde ontvangercode van [voskuh/pysiaalarm](https://github.com/voskuh/pysiaalarm/tree/62c691faebd796f12e37efd1355c7d83861dc262). De licentie staat bij de meegeleverde broncode in `_pysia/LICENSE.txt`.

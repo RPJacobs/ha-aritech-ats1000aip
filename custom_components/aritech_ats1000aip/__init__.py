@@ -4,19 +4,32 @@ from .const import PENDING_CLIENTS, PLATFORMS
 
 
 async def async_setup_entry(hass, entry) -> bool:
+    from homeassistant.const import EVENT_HOMEASSISTANT_STOP
     from .coordinator import Coordinator
     pending = hass.data.setdefault(PENDING_CLIENTS, {})
     client = pending.pop(entry.data["serial"], None)
     coordinator = Coordinator(hass, entry, client)
     entry.runtime_data = coordinator
+    if settings := entry.options.get("pac"):
+        from .pac import Pac
+        coordinator.pac = Pac(hass, entry, settings)
     if client:
         await coordinator.async_refresh()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    if coordinator.pac is not None:
+        await coordinator.pac.start()
+
+        async def shutdown(_event):
+            await coordinator.pac.close()
+
+        entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, shutdown))
     return True
 
 
 async def async_unload_entry(hass, entry) -> bool:
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
+    if entry.runtime_data.pac is not None:
+        await entry.runtime_data.pac.close()
     await entry.runtime_data.close()
     return True
