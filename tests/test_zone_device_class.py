@@ -54,6 +54,28 @@ class ZoneDeviceClassTests(unittest.TestCase):
             (None, "Piramide"),
             (11, "CO2 detector"),
             (99, "Voordeur"),
+            (None, "Brandweer"),
+            (None, "Sabel"),
+            (None, "Garderobe"),
+            (None, "Kelder"),
+            (None, "Overloop"),
         ):
             with self.subTest(zone_type=zone_type, name=name):
                 self.assertIsNone(zone_device_class(zone_type, name))
+
+    def test_panel_labels_without_zone_type(self):
+        for name, expected in (
+            ("brand woonkamer", DeviceClass.SMOKE),
+            ("brand overloop", DeviceClass.SMOKE),
+            ("brand kelder", DeviceClass.SMOKE),
+            ("brand werkkamer", DeviceClass.SMOKE),
+            ("paniek 1", DeviceClass.SAFETY),
+            ("paniek 2", DeviceClass.SAFETY),
+            ("paniek 3", DeviceClass.SAFETY),
+            ("sab flitser", DeviceClass.TAMPER),
+            ("Brand hittemelder", DeviceClass.HEAT),
+            ("Brand handbrandmelder", DeviceClass.SAFETY),
+            ("Brand deur", DeviceClass.DOOR),
+        ):
+            with self.subTest(name=name):
+                self.assertEqual(zone_device_class(None, name), expected)

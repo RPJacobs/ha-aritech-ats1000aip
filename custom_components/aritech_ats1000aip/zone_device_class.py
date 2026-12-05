@@ -17,6 +17,7 @@ _ROLE_CLASSES = {
     15: BinarySensorDeviceClass.PROBLEM,  # Auxiliary battery fault
 }
 _NAME_BASED_TYPES = frozenset({None, 1, 2, 3, 6, 8, 11, 18})
+_FIRE_NAME = re.compile(r"\bbrand(?:melder|alarm)?\b", re.IGNORECASE)
 
 _DETECTOR_NAMES = tuple(
     (device_class, re.compile(rf"\b(?:{pattern})\b", re.IGNORECASE))
@@ -35,7 +36,8 @@ _DETECTOR_NAMES = tuple(
         (BinarySensorDeviceClass.SMOKE, r"rook(?:melder|sensor|detector)?|smoke"),
         (
             BinarySensorDeviceClass.SAFETY,
-            r"hand(?:brand)?melder|branddrukknop|manual\s+call\s+point|pull\s+station",
+            r"hand(?:brand)?melder|branddrukknop|manual\s+call\s+point|pull\s+station"
+            r"|paniek(?:knop|alarm)?|panic(?:\s+(?:button|alarm))?",
         ),
         (
             BinarySensorDeviceClass.CO,
@@ -48,7 +50,7 @@ _DETECTOR_NAMES = tuple(
         (BinarySensorDeviceClass.GAS, r"gas(?:melder|sensor|detector)|gas\s+(?:detector|alarm|sensor|leak)"),
         (BinarySensorDeviceClass.GLASS_BREAK, r"glasbreuk(?:melder|sensor|detector)?|glass\s*break"),
         (BinarySensorDeviceClass.VIBRATION, r"tril(?:melder|sensor|detector)|vibration"),
-        (BinarySensorDeviceClass.TAMPER, r"sabotage|tamper"),
+        (BinarySensorDeviceClass.TAMPER, r"sab|sabotage|tamper"),
     )
 )
 
@@ -71,4 +73,6 @@ def zone_device_class(zone_type: int | None, name: str) -> BinarySensorDeviceCla
 
     if BinarySensorDeviceClass.GARAGE_DOOR in classes:
         classes.discard(BinarySensorDeviceClass.DOOR)
+    if not classes and _FIRE_NAME.search(name):
+        return BinarySensorDeviceClass.SMOKE
     return next(iter(classes)) if len(classes) == 1 else None
