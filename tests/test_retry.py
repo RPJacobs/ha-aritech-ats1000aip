@@ -193,18 +193,22 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         }
         return coordinator.Coordinator(self.coord.hass, self.entry, None)
 
-    async def test_monitor_uses_one_read_only_connection_and_polls_every_three_seconds(self):
+    async def test_monitor_uses_one_read_only_connection_and_polls_every_second(self):
         monitor = self.monitor()
         client = self.client(AreaState.DISARMED)
-        client.read_zone_states.side_effect = [{2: False}, {2: True}]
+        client.read_zone_states.side_effect = [{2: False}, {2: True}, {2: False}, {2: True}]
         self.open.return_value = client
+        clock = self.enterContext(patch.object(coordinator, "monotonic"))
 
-        self.assertEqual(monitor.update_interval.total_seconds(), 3)
-        self.assertEqual((await monitor._async_update_data()).zones, {2: False})
-        self.assertEqual((await monitor._async_update_data()).zones, {2: True})
+        self.assertEqual(monitor.update_interval.total_seconds(), 1)
+        measurements = [(200, False, None), (201, True, 201), (202, False, 201), (220, True, 220)]
+        for now, active, last_active in measurements:
+            clock.return_value = now
+            self.assertEqual((await monitor._async_update_data()).zones, {2: active})
+            self.assertEqual(monitor.last_zone_activity.get(2), last_active)
         self.open.assert_awaited_once_with("example.invalid", 32000)
         client.login.assert_awaited_once_with("test", "0987", monitor_only=True)
-        self.assertEqual([call.args for call in client.read_zone_states.await_args_list], [([2],), ([2],)])
+        self.assertEqual(client.read_zone_states.await_args_list, [call([2])] * 4)
         client.zone_types.assert_awaited_once_with([2])
         client.command.assert_not_awaited()
 
@@ -331,6 +335,23 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         self.open.assert_awaited_once()
         client.close.assert_awaited_once()
 
+    async def test_alarm_operation_does_not_extend_unpolled_zone_activity(self):
+        monitor = self.monitor()
+        polling, control = self.client(AreaState.DISARMED), self.client()
+        polling.read_zone_states.return_value = {2: True}
+        self.open.side_effect = [polling, control]
+        clock = self.enterContext(patch.object(coordinator, "monotonic", return_value=200))
+        self.enterContext(patch.object(coordinator.asyncio, "sleep", new_callable=AsyncMock))
+
+        monitor.async_set_updated_data(await monitor._async_update_data())
+        self.assertEqual(monitor.last_zone_activity, {2: 200})
+        clock.return_value = 220
+        await monitor.operate(1, "away", "4321")
+
+        self.assertEqual(monitor.data.zones, {2: True})
+        self.assertEqual(monitor.last_zone_activity, {2: 200})
+        control.read_zone_states.assert_not_awaited()
+
     async def test_busy_panel_allows_a_delayed_monitor_reconnect(self):
         monitor, busy, client = self.monitor(), self.client(), self.client()
         busy.login.side_effect = PanelFault(2)
@@ -338,7 +359,8 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         self.open.side_effect = [busy, client]
         clock = self.enterContext(patch.object(coordinator, "monotonic", return_value=200))
 
-        for _ in range(2):
+        for now in (200, 202):
+            clock.return_value = now
             with self.assertRaisesRegex(coordinator.UpdateFailed, "centrale is bezet"):
                 await monitor._async_update_data()
         self.open.assert_awaited_once()

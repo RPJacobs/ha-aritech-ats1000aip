@@ -18,7 +18,8 @@ from .framing import FrameError
 from .protocol import Client, PanelError, PanelFault, valid_pin
 
 LOGGER = logging.getLogger(__name__)
-ZONE_POLL_INTERVAL = 3
+ZONE_POLL_INTERVAL = 1
+MONITOR_RETRY_INTERVAL = 3
 MAX_MONITOR_RETRY_INTERVAL = 60
 CONTROL_SESSION_RELEASE_DELAY = 0.5
 
@@ -40,6 +41,7 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         self.entry = entry
         self.client = client
         self.serial = entry.data["serial"]
+        self.last_zone_activity: dict[int, float] = {}
         zones = entry.data.get("zones", ()) if self.monitor_pin else ()
         self.zone_types = {
             zone["index"]: zone["zone_type"] for zone in zones if zone.get("zone_type") is not None
@@ -50,7 +52,7 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         self.lock = asyncio.Lock()
         self._closed = False
         self._monitor_retry_at = 0.0
-        self._monitor_retry_interval = ZONE_POLL_INTERVAL
+        self._monitor_retry_interval = MONITOR_RETRY_INTERVAL
         self._monitor_error = "De verbinding voor zonemonitoring is verbroken."
 
     async def close(self):
@@ -148,7 +150,11 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
 
         areas = await self._read_areas()
         zones = await self.client.read_zone_states([zone["index"] for zone in self.entry.data.get("zones", ())])
-        self._monitor_retry_interval = ZONE_POLL_INTERVAL
+        observed_at = monotonic()
+        for index, active in zones.items():
+            if active is True:
+                self.last_zone_activity[index] = observed_at
+        self._monitor_retry_interval = MONITOR_RETRY_INTERVAL
         self._monitor_retry_at = 0.0
         if not self._monitor_checked_zone_types:
             self._monitor_checked_zone_types = True
