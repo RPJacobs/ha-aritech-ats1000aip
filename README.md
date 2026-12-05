@@ -1,8 +1,12 @@
 # Aritech ATS1000A-IP voor Home Assistant
 
+[![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg?owner=RPJacobs&repository=ha-aritech-ats1000aip&category=integration)](https://my.home-assistant.io/redirect/hacs_repository/?owner=RPJacobs&repository=ha-aritech-ats1000aip&category=integration)
+
 Deze integratie verbindt Home Assistant rechtstreeks via TCP met een Aritech Advisor Advanced ATS1000A-IP. De integratie draait volledig in Python, zonder PHP, aparte webapp of sessieserver.
 
 ## Installatie
+
+Gebruik **Open in HACS** om de integratie als aangepaste repository te openen. Installeer de integratie in HACS, herstart Home Assistant en ga hieronder verder vanaf stap 2. Het groene integratie-icoon verschijnt in Home Assistant vanaf versie 2026.3.
 
 1. Kopieer `custom_components/aritech_ats1000aip` naar `custom_components` in je Home Assistant-configuratiemap en herstart Home Assistant.
 2. Ga naar **Instellingen → Apparaten en diensten → Integratie toevoegen** en kies **Aritech ATS1000A-IP**.
