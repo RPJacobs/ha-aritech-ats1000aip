@@ -14,6 +14,7 @@ Gebruik **Open in HACS** om de integratie als aangepaste repository te openen. I
 2. Ga naar **Instellingen → Apparaten en diensten → Integratie toevoegen** en kies **Aritech ATS1000A-IP**.
 3. Vul het IP-adres en de TCP-poort van je centrale in. De standaardpoort is **32000**. De integratie controleert dat adres en toont het model en de firmware voordat je de sleutel invoert.
 4. Vul de 24-cijferige encryptiesleutel en de viercijferige PIN van de centrale in. Wil je zones volgen, gebruik dan een paneelaccount met leesrechten en vink **Deze PIN bewaren voor zonemonitoring** aan. Zonder vinkje gebruikt Home Assistant de ingevoerde PIN eenmalig om de bedienbare gebieden te vinden.
+5. In de laatste stap kun je de **PAC voor SIA+ (OH)** inschakelen. De voorgestelde TCP-poort is **12301** en het SIA-account is **123456**. Neem de waarden en het testinterval van je centrale over. Laat de ontvanger uitgeschakeld als je deze later wilt instellen.
 
 Home Assistant bewaart de sleutel en, als je daarvoor kiest, de aparte PIN voor zonemonitoring in de integratieconfiguratie. Je bedienings-PIN wordt alleen gebruikt voor de aanmelding op dat moment. Een standaardsleutel of standaard-PIN geeft een waarschuwing bij **Instellingen → Systeem → Reparaties**. Er worden geen adressen op het netwerk gescand en er worden geen pincodes automatisch geraden.
 
@@ -43,7 +44,7 @@ Via **Configureren → PAC voor SIA+ (OH)** kun je een eigen PAC voor het Osborn
 
 - **PAC online** en **PAC laatste online-test** volgen de ontvangen RP-testmeldingen. Na het ingestelde interval plus 30 seconden zonder test wordt de verbinding als offline getoond.
 - **PAC laatste melding** toont de gebeurteniscode, omschrijving en de namen die de centrale in SIA+ meestuurt. De periodieke test laat deze melding staan. Per gebied toont **PAC schakelmelding** het laatst gemelde in- of uitschakelen met tijd en namen. Op de alarm-entiteit staan de gegevens ook als attributen.
-- Meldingen met gebiedsnummer blijven bij dat gebied. Voor berichten zonder gebiedsnummer kun je in de opties één gebied aanwijzen. Een gebruikersnummer in de berichttekst is geen gebiedsnummer.
+- Meldingen met gebiedsnummer blijven bij dat gebied. Voor berichten zonder gebiedsnummer kun je één gebied aanwijzen. Kies **Geen gebied** om die berichten alleen als algemene PAC-melding te bewaren. Bij één beschikbaar gebied is dat gebied alvast geselecteerd. Een gebruikersnummer in de berichttekst is geen gebiedsnummer.
 - Rechtstreekse statusuitlezing heeft voorrang. Zonder bedieningssessie kan een expliciete PAC-melding de stand bijwerken zolang de testverbinding online is. Een algemene deelschakelmelding verschijnt als **Deels ingeschakeld** bij de PAC. Zij bepaalt niet of op de centrale stand Thuis of Nacht is gebruikt.
 - De ontvanger publiceert geaccepteerde meldingen ook op de bestaande HA-gebeurtenis `sia_event_<poort>_<account>`. Netspanning, rook en water krijgen aparte binaire sensoren. Een PAC-schakelmelding kan ook door bediening op het paneel zelf zijn veroorzaakt.
 

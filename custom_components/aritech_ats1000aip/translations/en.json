@@ -35,6 +35,18 @@
         "data_description": {
           "save_monitor_pin": "Use a panel user with read access. When operating the alarm, always enter the PIN of a user with control rights."
         }
+      },
+      "pac": {
+        "title": "SIA+ monitoring station (OH)",
+        "description": "Enable the receiver to receive SIA+ reports from the panel. Use the port, account and test interval configured on the panel. Choose how to handle reports without an area number. With “No area”, they remain visible as general reports.",
+        "data": {
+          "enabled": "Enable receiver",
+          "port": "TCP port",
+          "account": "SIA account",
+          "interval": "Periodic test interval (minutes)",
+          "area": "Area for unpartitioned reports",
+          "key": "SIA encryption key (optional)"
+        }
       }
     },
     "error": {
@@ -48,7 +60,10 @@
       "no_areas": "The panel did not report any areas that this user can control.",
       "separate_control_pin": "Enter the PIN of a user who can operate the alarm.",
       "monitor_access_denied": "The panel refused the monitoring session. Check the PIN and make sure this user has read-only access to the zone status.",
-      "no_monitor_zones": "This user could not read the status of any zones. Check the user’s zone access."
+      "no_monitor_zones": "This user could not read the status of any zones. Check the user’s zone access.",
+      "invalid_account": "Use a 3–16 character hexadecimal account.",
+      "receiver_in_use": "Disable the other receiver on this port first.",
+      "invalid_pac_key": "Use a 16, 24 or 32 character ASCII SIA key."
     },
     "abort": {
       "already_configured": "This ATS panel is already configured.",
@@ -81,7 +96,7 @@
       },
       "pac": {
         "title": "SIA+ monitoring station (OH)",
-        "description": "Use the account and port configured on the panel. Disable the previous receiver before enabling this one. Select the area for reports without an area number, or leave unassigned.",
+        "description": "Enable the receiver to receive SIA+ reports from the panel. Use the port, account and test interval configured on the panel. Choose how to handle reports without an area number. With “No area”, they remain visible as general reports.",
         "data": {
           "enabled": "Enable receiver",
           "port": "TCP port",
@@ -104,6 +119,13 @@
     },
     "abort": {
       "monitoring_saved": "Zone monitoring saved."
+    }
+  },
+  "selector": {
+    "pac_area": {
+      "options": {
+        "0": "No area"
+      }
     }
   }
 }

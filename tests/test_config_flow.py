@@ -43,7 +43,14 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         fields = {field.schema for field in step["data_schema"].schema}
         self.assertEqual(fields, {"pin", "save_monitor_pin"})
 
-        result = await self.flow.async_step_pin({"pin": "0285", "save_monitor_pin": True})
+        receiver = await self.flow.async_step_pin({"pin": "0285", "save_monitor_pin": True})
+        self.assertEqual(receiver["step_id"], "pac")
+        defaults = receiver["data_schema"]({})
+        self.assertEqual(defaults, {"enabled": False, "port": 12301, "account": "123456", "interval": 1, "area": "1"})
+        result = await self.flow.async_step_pac({**defaults, "enabled": True})
+        self.assertEqual(result["options"]["pac"], {
+            "port": 12301, "account": "123456", "interval": 1, "area": 1, "ignore_timestamps": False,
+        })
 
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual(result["data"]["monitor_pin"], "0285")
@@ -59,7 +66,11 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
     async def test_unchecked_setup_uses_the_pin_once_and_closes_the_session(self):
         self.open.side_effect = [self.control]
 
-        result = await self.flow.async_step_pin({"pin": "0794", "save_monitor_pin": False})
+        receiver = await self.flow.async_step_pin({"pin": "0794", "save_monitor_pin": False})
+        self.assertEqual(receiver["step_id"], "pac")
+        self.assertEqual(self.flow.hass.data, {})
+        result = await self.flow.async_step_pac(receiver["data_schema"]({}))
+        self.assertEqual(result["options"], {})
 
         self.assertEqual(result["type"], "create_entry")
         self.assertEqual(result["data"]["areas"], [{"index": 1, "name": "Gebied", "rights": 7}])
@@ -71,6 +82,27 @@ class ConfigFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.control.login.await_args.kwargs.get("monitor_only"))
         self.control.inventory.assert_awaited_once()
         self.control.close.assert_awaited_once()
+
+    async def test_receiver_retry_preserves_input_and_unassigned_area(self):
+        self.open.side_effect = [self.control]
+        self.control.inventory.return_value = ([Area(1, "Huisch", 7), Area(2, "Garage", 7)], [])
+        step = await self.flow.async_step_pin({"pin": "0794"})
+        self.assertEqual(step["data_schema"]({})["area"], "0")
+        fields = {marker.schema: selector for marker, selector in step["data_schema"].schema.items()}
+        self.assertEqual(fields["area"].config["translation_key"], "pac_area")
+        self.assertEqual([o["value"] for o in fields["area"].config["options"]], ["0", "1", "2"])
+        values = step["data_schema"]({"enabled": True, "port": 12302, "account": "00abc1"})
+        other = SimpleNamespace(disabled_by=None, options={"pac": {"port": 12302}})
+        entries = self.flow.hass.config_entries
+        entries.async_entries.side_effect = lambda domain: [other] if domain == DOMAIN else []
+        conflict = await self.flow.async_step_pac(values)
+        self.assertEqual(conflict["errors"], {"port": "receiver_in_use"})
+        self.assertEqual(conflict["data_schema"]({}), values)
+        self.assertEqual(self.flow.hass.data, {})
+        result = await self.flow.async_step_pac({**values, "port": 12303})
+        self.assertEqual(result["options"]["pac"]["area"], 0)
+        self.assertEqual(result["options"]["pac"]["account"], "00ABC1")
+        self.open.assert_awaited_once()
 
     async def test_denied_monitoring_keeps_the_same_pin_form_and_closes_the_session(self):
         self.open.side_effect = [self.monitor]

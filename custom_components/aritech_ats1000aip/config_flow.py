@@ -1,4 +1,4 @@
-"""Configure the panel and, optionally, a separate zone monitoring PIN."""
+"""Configure the panel, zone monitoring, and SIA+ receiver."""
 
 from contextlib import asynccontextmanager
 from dataclasses import asdict
@@ -10,7 +10,10 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import issue_registry
-from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
+from homeassistant.helpers.selector import (
+    SelectSelector, SelectSelectorConfig, SelectSelectorMode,
+    TextSelector, TextSelectorConfig, TextSelectorType,
+)
 
 from .const import DEFAULT_PORT, DOMAIN, PENDING_AREA_STATES
 from .protocol import Client, PanelError, PanelFault, Zone, valid_pin
@@ -244,15 +247,32 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             finally:
                 await client.close()
 
-        update_default_credentials_issue(
-            self.hass, identity.serial,
-            default_credentials=self._key == "0" * 24 or pin in DEFAULT_PINS or data.get("monitor_pin") in DEFAULT_PINS,
-        )
-        if areas_state:
-            self.hass.data.setdefault(PENDING_AREA_STATES, {})[identity.serial] = areas_state
+        default_credentials = self._key == "0" * 24 or pin in DEFAULT_PINS or data.get("monitor_pin") in DEFAULT_PINS
         if entry is not None:
+            self._record_panel_state(data, areas_state, default_credentials)
             return self.async_update_reload_and_abort(entry, data=data)
-        return self.async_create_entry(title=data["name"] or data["model"], data=data)
+
+        self._panel_data = data
+        self._area_states = areas_state
+        self._default_credentials = default_credentials
+        return await self.async_step_pac()
+
+    def _record_panel_state(self, data, areas_state, default_credentials):
+        serial = data["serial"]
+        update_default_credentials_issue(self.hass, serial, default_credentials=default_credentials)
+        if areas_state:
+            self.hass.data.setdefault(PENDING_AREA_STATES, {})[serial] = areas_state
+
+    async def async_step_pac(self, user_input=None):
+        return pac_step(self, user_input, self._panel_data["areas"], self._create_panel_entry)
+
+    def _create_panel_entry(self, settings):
+        data = self._panel_data
+        self._abort_if_unique_id_configured()
+        self._record_panel_state(data, self._area_states, self._default_credentials)
+        return self.async_create_entry(
+            title=data["name"] or data["model"], data=data, options={"pac": settings} if settings else {},
+        )
 
 
 class IntegrationOptions(config_entries.OptionsFlowWithReload):
@@ -311,72 +331,88 @@ class IntegrationOptions(config_entries.OptionsFlowWithReload):
         return self.async_abort(reason="monitoring_saved")
 
     async def async_step_pac(self, user_input=None):
-        opts = self.config_entry.options
-        current = opts.get("pac", {})
-        legacy = {}
-        for entry in self.hass.config_entries.async_entries("sia"):
-            if entry.data.get("protocol") != "OH":
-                continue
-            for account in entry.data.get("accounts", ()):
-                key = (entry.data["port"], str(account["account"]).upper())
-                legacy[key] = (entry, account)
-        defaults = dict(current)
-        if not defaults and len(legacy) == 1:
-            (port, account), (_, old) = next(iter(legacy.items()))
-            defaults.update(port=port, account=account, interval=old.get("ping_interval", 1))
-        areas = {a["index"]: a["name"] for a in self.config_entry.data["areas"]}
-        default_area = next(iter(areas)) if len(areas) == 1 else 0
-        errors = {}
-        if user_input is not None:
-            data = dict(opts)
-            if not user_input["enabled"]:
-                data.pop("pac", None)
-                return self.async_create_entry(data=data)
-            account = user_input["account"].strip().upper()
-            port = user_input["port"]
-            matching = legacy.get((port, account))
-            if not re.fullmatch(r"[A-F0-9]{3,16}", account):
-                errors["account"] = "invalid_account"
-            elif any(e.disabled_by is None and e.data.get("port") == port
-                     for e in self.hass.config_entries.async_entries("sia")):
-                errors["port"] = "receiver_in_use"
-            elif any(e.entry_id != self.config_entry.entry_id and e.disabled_by is None
-                     and e.options.get("pac", {}).get("port") == port
-                     for e in self.hass.config_entries.async_entries(DOMAIN)):
-                errors["port"] = "receiver_in_use"
+        entry = self.config_entry
+        return pac_step(self, user_input, entry.data["areas"], self._save_pac, entry=entry)
+
+    def _save_pac(self, settings):
+        options = dict(self.config_entry.options)
+        if settings:
+            options["pac"] = settings
+        else:
+            options.pop("pac", None)
+        return self.async_create_entry(data=options)
+
+
+def pac_step(flow, user_input, areas, finish, *, entry=None):
+    """Show the same receiver settings at setup and when editing an existing panel."""
+    current = entry.options.get("pac", {}) if entry is not None else {}
+    legacy = {}
+    for sia_entry in flow.hass.config_entries.async_entries("sia"):
+        if sia_entry.data.get("protocol") != "OH":
+            continue
+        for account in sia_entry.data.get("accounts", ()):
+            key = (sia_entry.data["port"], str(account["account"]).upper())
+            legacy[key] = (sia_entry, account)
+    defaults = dict(current)
+    if not defaults and len(legacy) == 1:
+        (port, account), (_, old) = next(iter(legacy.items()))
+        defaults.update(port=port, account=account, interval=old.get("ping_interval", 1))
+    area_names = {a["index"]: a["name"] for a in areas}
+    default_area = next(iter(area_names)) if len(area_names) == 1 else 0
+    errors = {}
+    if user_input is not None:
+        if not user_input["enabled"]:
+            return finish(None)
+        account = user_input["account"].strip().upper()
+        port = user_input["port"]
+        matching = legacy.get((port, account))
+        if not re.fullmatch(r"[A-F0-9]{3,16}", account):
+            errors["account"] = "invalid_account"
+        elif any(e.disabled_by is None and e.data.get("port") == port
+                 for e in flow.hass.config_entries.async_entries("sia")):
+            errors["port"] = "receiver_in_use"
+        elif any(e is not entry and e.disabled_by is None
+                 and e.options.get("pac", {}).get("port") == port
+                 for e in flow.hass.config_entries.async_entries(DOMAIN)):
+            errors["port"] = "receiver_in_use"
+        else:
+            same = current.get("account") == account and current.get("port") == port
+            settings = {
+                "port": port, "account": account, "interval": user_input["interval"],
+                "area": int(user_input["area"]),
+            }
+            # Only inherit secrets for the explicitly selected receiver/account.
+            key = user_input.get("key") or (current.get("key") if same else None)
+            ignore_time = current.get("ignore_timestamps", False) if same else False
+            if matching:
+                old_entry, old_account = matching
+                key = key or old_account.get("encryption_key")
+                ignore_time = old_entry.options.get("accounts", {}).get(account, {}).get("ignore_timestamps", False)
+            if key and (not key.isascii() or len(key) not in (16, 24, 32)):
+                errors["key"] = "invalid_pac_key"
             else:
-                same = current.get("account") == account and current.get("port") == port
-                settings = {
-                    "port": port, "account": account, "interval": user_input["interval"],
-                    "area": int(user_input["area"]),
-                }
-                # Only inherit secrets for the explicitly selected receiver/account.
-                key = user_input.get("key") or (current.get("key") if same else None)
-                ignore_time = current.get("ignore_timestamps", False) if same else False
-                if matching:
-                    old_entry, old_account = matching
-                    key = key or old_account.get("encryption_key")
-                    ignore_time = old_entry.options.get("accounts", {}).get(account, {}).get("ignore_timestamps", False)
-                if key and (not key.isascii() or len(key) not in (16, 24, 32)):
-                    errors["key"] = "invalid_pac_key"
-                else:
-                    if key:
-                        settings["key"] = key
-                    settings["ignore_timestamps"] = ignore_time
-                    data["pac"] = settings
-                    return self.async_create_entry(data=data)
-            defaults.update(user_input)
-        return self.async_show_form(
-            step_id="pac", errors=errors,
-            data_schema=vol.Schema({
-                vol.Required("enabled", default=defaults.get("enabled", bool(current))): bool,
-                vol.Required("port", default=defaults.get("port", 12301)):
-                    vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
-                vol.Required("account", default=defaults.get("account", "")): str,
-                vol.Required("interval", default=defaults.get("interval", 1)):
-                    vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
-                vol.Required("area", default=str(defaults.get("area", default_area))):
-                    vol.In({"0": "—", **{str(i): f"{i} · {name}" for i, name in areas.items()}}),
-                vol.Optional("key"): SECRET,
-            }),
-        )
+                if key:
+                    settings["key"] = key
+                settings["ignore_timestamps"] = ignore_time
+                return finish(settings)
+        defaults.update(user_input)
+    return flow.async_show_form(
+        step_id="pac", errors=errors,
+        data_schema=vol.Schema({
+            vol.Required("enabled", default=defaults.get("enabled", bool(current))): bool,
+            vol.Required("port", default=defaults.get("port", 12301)):
+                vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+            vol.Required("account", default=defaults.get("account", "123456")): str,
+            vol.Required("interval", default=defaults.get("interval", 1)):
+                vol.All(vol.Coerce(int), vol.Range(min=1, max=1440)),
+            vol.Required("area", default=str(defaults.get("area", default_area))):
+                SelectSelector(SelectSelectorConfig(
+                    options=[
+                        {"value": "0", "label": "No area"},
+                        *({"value": str(i), "label": f"{i} · {name}"} for i, name in area_names.items()),
+                    ],
+                    mode=SelectSelectorMode.DROPDOWN, translation_key="pac_area",
+                )),
+            vol.Optional("key"): SECRET,
+        }),
+    )

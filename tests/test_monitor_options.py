@@ -46,6 +46,18 @@ class MonitorOptionsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(fields["monitor_pin"][1].config["autocomplete"], "one-time-code")
         self.assertNotIn("0987", repr(form))
 
+    async def test_editing_receiver_preserves_existing_values_and_other_options(self):
+        current = {"port": 32123, "account": "000ABC", "area": 0, "interval": 3, "key": "x" * 16}
+        self.entry.options = {"pac": current, "other": 1}
+        self.entries.async_entries.side_effect = lambda domain: [self.entry] if domain == config_flow.DOMAIN else []
+        form = await self.flow.async_step_pac()
+        values = form["data_schema"]({})
+        self.assertEqual(values, {"enabled": True, "port": 32123, "account": "000ABC", "area": "0", "interval": 3})
+        result = await self.flow.async_step_pac({**values, "area": "1"})
+        self.assertEqual(result["data"], {"pac": {**current, "area": 1, "ignore_timestamps": False}, "other": 1})
+        result = await self.flow.async_step_pac({**values, "enabled": False})
+        self.assertEqual(result["data"], {"other": 1})
+
     async def test_save_uses_existing_connection_and_preserves_pac_options(self):
         result = await self.flow.async_step_monitoring({"enabled": True, "monitor_pin": "0285"})
         self.assertEqual(result["reason"], "monitoring_saved")

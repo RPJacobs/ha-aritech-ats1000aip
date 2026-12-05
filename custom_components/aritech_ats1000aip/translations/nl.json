@@ -35,6 +35,18 @@
         "data_description": {
           "save_monitor_pin": "Gebruik hiervoor een paneelgebruiker met leesrechten. Bij bediening voer je steeds de PIN van een bevoegd bedieningsaccount in."
         }
+      },
+      "pac": {
+        "title": "PAC voor SIA+ (OH)",
+        "description": "Schakel de ontvanger in om SIA+-meldingen van de centrale te ontvangen. Gebruik de poort, het account en het testinterval van de centrale. Kies wat er gebeurt met meldingen zonder gebiedsnummer. Bij ‘Geen gebied’ blijven ze zichtbaar als algemene meldingen.",
+        "data": {
+          "enabled": "Ontvanger inschakelen",
+          "port": "TCP-poort",
+          "account": "SIA-account",
+          "interval": "Interval online-test (minuten)",
+          "area": "Gebied voor meldingen zonder gebiedsnummer",
+          "key": "SIA-encryptiesleutel (optioneel)"
+        }
       }
     },
     "error": {
@@ -48,7 +60,10 @@
       "no_areas": "De centrale geeft voor deze gebruiker geen bedienbare gebieden terug.",
       "separate_control_pin": "Gebruik hier de PIN van een gebruiker die het alarm mag bedienen.",
       "monitor_access_denied": "De centrale weigert de monitorsessie. Controleer de PIN en of deze gebruiker leesrechten voor de zonestatus heeft.",
-      "no_monitor_zones": "Deze gebruiker kan van geen enkele zone de status lezen. Controleer de zonerechten."
+      "no_monitor_zones": "Deze gebruiker kan van geen enkele zone de status lezen. Controleer de zonerechten.",
+      "invalid_account": "Gebruik een hexadecimaal account van 3 tot 16 tekens.",
+      "receiver_in_use": "Schakel eerst de andere ontvanger op deze poort uit.",
+      "invalid_pac_key": "Gebruik een SIA-sleutel van 16, 24 of 32 ASCII-tekens."
     },
     "abort": {
       "already_configured": "Deze centrale is al toegevoegd.",
@@ -81,7 +96,7 @@
       },
       "pac": {
         "title": "PAC voor SIA+ (OH)",
-        "description": "Gebruik de poort en het account van de centrale. Schakel eerst de vorige ontvanger uit. Kies aan welk gebied meldingen zonder gebiedsnummer worden gekoppeld, of laat dit leeg.",
+        "description": "Schakel de ontvanger in om SIA+-meldingen van de centrale te ontvangen. Gebruik de poort, het account en het testinterval van de centrale. Kies wat er gebeurt met meldingen zonder gebiedsnummer. Bij ‘Geen gebied’ blijven ze zichtbaar als algemene meldingen.",
         "data": {
           "enabled": "Ontvanger inschakelen",
           "port": "TCP-poort",
@@ -104,6 +119,13 @@
     },
     "abort": {
       "monitoring_saved": "Zonemonitoring opgeslagen."
+    }
+  },
+  "selector": {
+    "pac_area": {
+      "options": {
+        "0": "Geen gebied"
+      }
     }
   }
 }
