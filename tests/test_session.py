@@ -5,7 +5,7 @@ import unittest
 
 from custom_components.aritech_ats1000aip.area import AreaState
 from custom_components.aritech_ats1000aip.framing import checked_payload, crc16, frame, FrameReader
-from custom_components.aritech_ats1000aip.protocol import Client, PanelError, crypt, panel_key
+from custom_components.aritech_ats1000aip.protocol import Client, PanelError, Zone, crypt, panel_key
 
 KEY = "246824682468246824682468"
 PIN = "2468"
@@ -29,7 +29,7 @@ def names(kind: int, name: bytes):
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
-    async def run_panel(self, revoke=False, zone_mask_denied=False):
+    async def run_panel(self, revoke=False, zone_mask_denied=False, monitor=False):
         errors = []
         completed = asyncio.Event()
         actions = [
@@ -48,14 +48,40 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             ("c0cb0100030001", bytes.fromhex("a0310100010100")),
             ("c0c80000030001", bytes.fromhex("a020020001") + (b"\x00" if revoke else b"\x07") + bytes(3)),
         ]
-        if zone_mask_denied:
+        if monitor:
+            actions = actions[:4] + [
+                ("c006060b060000000101000a" + PIN.encode().hex(), VOID),
+                ("c01a010000", bytes.fromhex("a01b0103")),
+                ("c0180100030001", names(1, b"Front door") + b"Restricted".ljust(16, b"\0")),
+            ]
+            if zone_mask_denied:
+                actions[-2:] = [
+                    ("c01a010000", bytes.fromhex("f000000002")),
+                    ("c0180100030001", bytes.fromhex("f000000002")),
+                    ("c0180100030101", bytes.fromhex("f000000002")),
+                ]
+            actions.append(("c0cb0100030001", bytes.fromhex("a0310100010100")))
+            if not zone_mask_denied:
+                actions.append(("c0cb0100030002", bytes.fromhex("f000000002")))
+            actions.extend([
+                ("c0cb0100030003", bytes.fromhex("a0310100030000")),
+                ("c0ca010000", bytes.fromhex("a0300101")),
+                ("c0cb0100030001", bytes.fromhex("a0310100010000")),
+                ("c0ca010000", bytes.fromhex("a0300100")),
+                ("c0ca010000", bytes.fromhex("f000000002")),
+                ("c0cb0100030001", bytes.fromhex("a0310100010100")),
+                ("c0cb0100030003", bytes.fromhex("f000000002")),
+                ("c0cb0100030001", bytes.fromhex("a0310100010100")),
+                ("c0cb0100030003", bytes.fromhex("a0310100030100")),
+            ])
+        elif zone_mask_denied:
             # This firmware rejects getValid.Zones but allows paging its name blocks.
             actions[8] = ("c01a010000", bytes.fromhex("f00000ffff"))
             actions[10:10] = [
                 ("c0180100030002", bytes.fromhex("f00000ffff")),
                 ("c0180100030101", bytes.fromhex("f00000ffff")),
             ]
-        if not revoke:
+        if not revoke and not monitor:
             actions.extend([
                 ("c0cc0500040100", bytes.fromhex("a000030102")),
                 ("c0cf5100030102", BOOL_OK),
@@ -105,19 +131,31 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
         async with server:
             client = await Client.open("127.0.0.1", server.sockets[0].getsockname()[1])
             try:
-                identity = await client.login(KEY, PIN)
+                identity = await client.login(KEY, PIN, monitor_only=monitor)
                 self.assertEqual(identity.model, "ATS1000AIP")
-                areas, zones = await client.inventory()
-                self.assertEqual((areas[0].name, areas[0].rights), ("House", 7))
-                self.assertEqual((zones[0].name, zones[0].areas), ("Front door", (1,)))
-                self.assertEqual(await client.area_state(1), AreaState.DISARMED)
-                self.assertTrue(await client.zone_active(1))
-                if revoke:
-                    with self.assertRaisesRegex(PanelError, "no permission"):
-                        await client.command(1, "away")
+                if monitor:
+                    known = [Zone(1, "Door from setup", (1,)), Zone(3, "Garage", (2,))]
+                    zones = await client.monitor_zones(known)
+                    first_name = known[0].name if zone_mask_denied else "Front door"
+                    self.assertEqual(zones, [Zone(1, first_name, (1,)), known[1]])
+                    self.assertEqual(await client.read_zone_states([1, 3]), {1: False, 3: False})
+                    self.assertEqual(await client.read_zone_states([1, 3]), {1: False, 3: False})
+                    self.assertEqual(await client.read_zone_states([1, 3]), {1: True, 3: None})
+                    self.assertEqual(await client.read_zone_states([1, 3]), {1: True, 3: True})
+                    with self.assertRaisesRegex(PanelError, "control session"):
+                        await client.command(1, "disarm")
                 else:
-                    await client.command(1, "away")
-                    await client.command(1, "disarm")
+                    areas, zones = await client.inventory()
+                    self.assertEqual((areas[0].name, areas[0].rights), ("House", 7))
+                    self.assertEqual((zones[0].name, zones[0].areas), ("Front door", (1,)))
+                    self.assertEqual(await client.area_state(1), AreaState.DISARMED)
+                    self.assertTrue(await client.zone_active(1))
+                    if revoke:
+                        with self.assertRaisesRegex(PanelError, "no permission"):
+                            await client.command(1, "away")
+                    else:
+                        await client.command(1, "away")
+                        await client.command(1, "disarm")
             finally:
                 await client.close()
             await asyncio.wait_for(completed.wait(), 2)
@@ -132,6 +170,12 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_names_are_read_when_zone_mask_is_unsupported(self):
         await self.run_panel(zone_mask_denied=True)
+
+    async def test_monitor_profile_polls_zone_changes_without_alarm_control(self):
+        await self.run_panel(monitor=True)
+
+    async def test_monitor_uses_setup_inventory_when_zone_names_are_denied(self):
+        await self.run_panel(monitor=True, zone_mask_denied=True)
 
     def test_key_derivation_against_existing_driver_vector(self):
         self.assertEqual(panel_key(KEY).hex(), "6ac552467a8772806ac552467a877280")

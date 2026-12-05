@@ -1,6 +1,7 @@
-"""Expose the active state of zones associated with permitted areas."""
+"""Expose opt-in zone monitoring and PAC conditions."""
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -8,7 +9,9 @@ from .pac_entity import PacEntity
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    entities = [ATSZone(entry.runtime_data, zone) for zone in entry.data["zones"]]
+    zones = entry.data.get("zones", ()) if entry.data.get("monitor_pin") else ()
+    entities = [ATSZone(entry.runtime_data, zone) for zone in zones]
+    _update_zone_registry(hass, entry, {entity.unique_id for entity in entities})
     pac = entry.runtime_data.pac
     if pac is not None:
         cls = BinarySensorDeviceClass
@@ -19,6 +22,20 @@ async def async_setup_entry(hass, entry, async_add_entities):
             entities.extend((PacBinary(pac, "smoke", cls.SMOKE, f"PAC rook gebied {index}", index),
                              PacBinary(pac, "moisture", cls.MOISTURE, f"PAC water gebied {index}", index)))
     async_add_entities(entities)
+
+
+def _update_zone_registry(hass, entry, available_ids):
+    """Keep old zones disabled until their monitoring access is configured."""
+    registry = er.async_get(hass)
+    prefix = f"{entry.data['serial']}-zone-"
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.platform != DOMAIN or entity.domain != "binary_sensor" or not entity.unique_id.startswith(prefix):
+            continue
+        if entity.unique_id not in available_ids and entity.disabled_by is None:
+            registry.async_update_entity(entity.entity_id, disabled_by=er.RegistryEntryDisabler.INTEGRATION)
+        elif entity.unique_id in available_ids and entity.disabled_by is er.RegistryEntryDisabler.INTEGRATION:
+            if not entry.pref_disable_new_entities:
+                registry.async_update_entity(entity.entity_id, disabled_by=None)
 
 
 class ATSZone(CoordinatorEntity, BinarySensorEntity):

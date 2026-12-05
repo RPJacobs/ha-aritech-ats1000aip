@@ -1,5 +1,7 @@
 """Standalone Aritech Advisor Advanced ATS1000A-IP integration."""
 
+from asyncio import CancelledError
+
 from .const import PENDING_CLIENTS, PLATFORMS
 
 
@@ -8,21 +10,30 @@ async def async_setup_entry(hass, entry) -> bool:
     from .coordinator import Coordinator
     pending = hass.data.setdefault(PENDING_CLIENTS, {})
     client = pending.pop(entry.data["serial"], None)
+    if client and entry.data.get("monitor_pin"):
+        await client.close()
+        client = None
     coordinator = Coordinator(hass, entry, client)
     entry.runtime_data = coordinator
     if settings := entry.options.get("pac"):
         from .pac import Pac
         coordinator.pac = Pac(hass, entry, settings)
-    if client:
-        await coordinator.async_refresh()
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    if coordinator.pac is not None:
-        await coordinator.pac.start()
-
-        async def shutdown(_event):
+    async def shutdown(_event=None):
+        await coordinator.close()
+        if coordinator.pac is not None:
             await coordinator.pac.close()
 
-        entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, shutdown))
+    try:
+        if client or coordinator.monitor_pin:
+            await coordinator.async_refresh()
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+        if coordinator.pac is not None:
+            await coordinator.pac.start()
+    except (Exception, CancelledError):
+        await shutdown()
+        raise
+
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, shutdown))
     return True
 
 

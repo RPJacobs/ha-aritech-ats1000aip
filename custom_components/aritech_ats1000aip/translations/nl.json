@@ -11,7 +11,7 @@
       },
       "reconfigure": {
         "title": "Opnieuw verbinden of adres wijzigen",
-        "description": "Na een herstart of verbroken verbinding is de PIN opnieuw nodig.",
+        "description": "Controleer het adres van de centrale of pas aan of Home Assistant de zones met een opgeslagen lees-PIN uitleest.",
         "data": {
           "host": "IP-adres",
           "port": "TCP-poort"
@@ -25,10 +25,18 @@
         }
       },
       "pin": {
-        "title": "PIN van de centrale",
-        "description": "Voer de PIN van je centrale in. Home Assistant bewaart die niet. Wijzig een eventuele standaardsleutel of standaard-PIN op de centrale.",
+        "title": "PIN voor alarmbediening",
+        "description": "Voer je bedienings-PIN eenmaal in om je beschikbare gebieden te vinden. Home Assistant bewaart deze PIN niet. Schakel zonemonitoring in om in de volgende stap een aparte lees-PIN op te geven.",
         "data": {
-          "pin": "PIN van de centrale"
+          "pin": "PIN voor alarmbediening",
+          "save_monitor_pin": "PIN voor zonemonitoring opslaan"
+        }
+      },
+      "monitor_pin": {
+        "title": "PIN voor zonemonitoring",
+        "description": "Gebruik een aparte gebruiker van de centrale met alleen leesrechten voor de zonestatus. Home Assistant bewaart deze PIN in de integratie-instellingen om de zones uit te lezen. Laat de PIN leeg om zonder zonesensoren verder te gaan.",
+        "data": {
+          "monitor_pin": "PIN van de gebruiker met leesrechten"
         }
       }
     },
@@ -39,7 +47,10 @@
       "invalid_pin": "Voer precies vier cijfers in.",
       "authentication_failed": "De centrale weigert de PIN of de gevraagde toegang.",
       "cannot_read": "Aanmelden of uitlezen is mislukt. Controleer de sleutel en de verbinding.",
-      "no_areas": "De centrale geeft voor deze gebruiker geen bedienbare gebieden terug."
+      "no_areas": "De centrale geeft voor deze gebruiker geen bedienbare gebieden terug.",
+      "separate_monitor_pin": "Voer de PIN van een aparte gebruiker met alleen leesrechten in.",
+      "monitor_access_denied": "De centrale weigert de monitorsessie. Controleer de PIN en of deze gebruiker leesrechten voor de zonestatus heeft.",
+      "no_monitor_zones": "Deze gebruiker kan van geen enkele zone de status lezen. Controleer de zonerechten of laat de PIN leeg."
     },
     "abort": {
       "already_configured": "Deze centrale is al toegevoegd.",

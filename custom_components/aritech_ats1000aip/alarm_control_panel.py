@@ -1,7 +1,12 @@
 """Expose each permitted area using Home Assistant's alarm panel format."""
 
 from homeassistant.components.alarm_control_panel import (
-    AlarmControlPanelEntity, AlarmControlPanelEntityFeature, AlarmControlPanelState, CodeFormat,
+    CONF_DEFAULT_CODE,
+    DOMAIN as ALARM_DOMAIN,
+    AlarmControlPanelEntity,
+    AlarmControlPanelEntityFeature,
+    AlarmControlPanelState,
+    CodeFormat,
 )
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
@@ -45,6 +50,18 @@ class ATSAlarm(CoordinatorEntity, AlarmControlPanelEntity):
                 async_dispatcher_connect(self.hass, pac.signal, self.async_write_ha_state)
             )
 
+    @callback
+    def _async_read_entity_options(self) -> None:
+        # HA would otherwise supply this code to service calls and hide the keypad.
+        self._alarm_control_panel_option_default_code = None
+        if self.registry_entry:
+            options = self.registry_entry.options.get(ALARM_DOMAIN, {})
+            if CONF_DEFAULT_CODE in options:
+                kept = {key: value for key, value in options.items() if key != CONF_DEFAULT_CODE}
+                er.async_get(self.hass).async_update_entity_options(
+                    self.entity_id, ALARM_DOMAIN, kept or None
+                )
+
     @property
     def extra_state_attributes(self):
         pac = self.coordinator.pac
@@ -74,7 +91,7 @@ class ATSAlarm(CoordinatorEntity, AlarmControlPanelEntity):
     @property
     def alarm_state(self) -> AlarmControlPanelState | None:
         data = self.coordinator.data
-        if self.coordinator.last_update_success and self.coordinator.client and data:
+        if self.coordinator.last_update_success and data:
             if state := data.areas.get(self.index):
                 return AlarmControlPanelState(state.value)
         pac = self.coordinator.pac

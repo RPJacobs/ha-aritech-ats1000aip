@@ -4,13 +4,14 @@ import asyncio
 from importlib.util import find_spec
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
+
+from custom_components.aritech_ats1000aip.area import AreaState
 
 if find_spec("homeassistant"):
-    from homeassistant.exceptions import HomeAssistantError
-    from custom_components.aritech_ats1000aip import alarm_control_panel, coordinator
-    from custom_components.aritech_ats1000aip.area import AreaState
-    from custom_components.aritech_ats1000aip.protocol import PanelError
+    from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+    from custom_components.aritech_ats1000aip import alarm_control_panel, binary_sensor, coordinator
+    from custom_components.aritech_ats1000aip.protocol import PanelError, PanelFault
 
 
 @unittest.skipUnless(find_spec("homeassistant"), "Requires Home Assistant")
@@ -106,3 +107,163 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
             await self.alarm.async_alarm_disarm("x")
         self.open.assert_not_awaited()
         self.assertTrue(self.alarm.available)
+
+    def monitor(self):
+        self.entry.data = {
+            **self.entry.data, "monitor_pin": "0987",
+            "zones": [{"index": 2, "name": "Door", "areas": [1]}],
+        }
+        return coordinator.Coordinator(self.coord.hass, self.entry, None)
+
+    async def test_monitor_uses_one_read_only_connection_and_polls_every_three_seconds(self):
+        monitor = self.monitor()
+        client = self.client(AreaState.DISARMED)
+        client.read_zone_states.side_effect = [{2: False}, {2: True}]
+        self.open.return_value = client
+
+        self.assertEqual(monitor.update_interval.total_seconds(), 3)
+        self.assertEqual((await monitor._async_update_data()).zones, {2: False})
+        self.assertEqual((await monitor._async_update_data()).zones, {2: True})
+        self.open.assert_awaited_once_with("example.invalid", 32000)
+        client.login.assert_awaited_once_with("test", "0987", monitor_only=True)
+        self.assertEqual([call.args for call in client.read_zone_states.await_args_list], [([2],), ([2],)])
+        client.command.assert_not_awaited()
+
+    async def test_monitor_code_never_switches_the_alarm(self):
+        monitor = self.monitor()
+        client = self.client()
+        client.read_zone_states.return_value = {2: False}
+        self.open.return_value = client
+        await monitor._async_update_data()
+
+        for operation, code in (("away", None), ("home", "0987"), ("night", "0987"), ("disarm", "0987")):
+            with self.assertRaises(HomeAssistantError):
+                await monitor.operate(1, operation, code)
+        self.open.assert_awaited_once()
+        client.command.assert_not_awaited()
+        client.close.assert_not_awaited()
+        self.assertIs(monitor.client, client)
+
+    async def test_control_waits_for_poll_then_reauthenticates_and_restores_monitoring(self):
+        monitor = self.monitor()
+        first, control, next_monitor = self.client(), self.client(), self.client()
+        poll_started, poll_complete = asyncio.Event(), asyncio.Event()
+
+        async def read_zones(_indices):
+            poll_started.set()
+            await poll_complete.wait()
+            return {2: True}
+
+        first.read_zone_states.side_effect = read_zones
+        next_monitor.read_zone_states.return_value = {2: False}
+        self.open.side_effect = [first, control, next_monitor]
+
+        poll = asyncio.create_task(monitor._async_update_data())
+        await poll_started.wait()
+        arm = asyncio.create_task(monitor.operate(1, "away", "4321"))
+        await asyncio.sleep(0)
+        self.open.assert_awaited_once()
+        self.assertFalse(arm.done())
+        poll_complete.set()
+        await poll
+        await arm
+
+        first.close.assert_awaited_once()
+        first.command.assert_not_awaited()
+        control.login.assert_awaited_once_with("test", "4321", monitor_only=False)
+        control.command.assert_awaited_once_with(1, "away")
+        control.read_zone_states.assert_not_awaited()
+        control.close.assert_awaited_once()
+        self.assertEqual(monitor.data.areas[1], AreaState.ARMED_AWAY)
+        self.assertIsNone(monitor.client)
+
+        self.assertEqual((await monitor._async_update_data()).zones, {2: False})
+        next_monitor.login.assert_awaited_once_with("test", "0987", monitor_only=True)
+
+    async def test_rejected_monitor_pin_does_not_retry_until_reconfigured(self):
+        monitor, client = self.monitor(), self.client()
+        client.login.side_effect = PanelFault(6)
+        self.open.return_value = client
+        for _ in range(2):
+            with self.assertRaisesRegex(coordinator.UpdateFailed, "weigert de monitorpincode"):
+                await monitor._async_update_data()
+        self.open.assert_awaited_once()
+        client.close.assert_awaited_once()
+
+    async def test_busy_panel_allows_a_delayed_monitor_reconnect(self):
+        monitor, busy, client = self.monitor(), self.client(), self.client()
+        busy.login.side_effect = PanelFault(2)
+        client.read_zone_states.return_value = {2: True}
+        self.open.side_effect = [busy, client]
+        clock = self.enterContext(patch.object(coordinator, "monotonic", return_value=200))
+
+        for _ in range(2):
+            with self.assertRaisesRegex(coordinator.UpdateFailed, "centrale is bezet"):
+                await monitor._async_update_data()
+        self.open.assert_awaited_once()
+        busy.close.assert_awaited_once()
+        clock.return_value = 203
+        self.assertEqual((await monitor._async_update_data()).zones, {2: True})
+
+    async def test_cancelled_poll_closes_monitor_session(self):
+        monitor, client = self.monitor(), self.client()
+        client.read_zone_states.side_effect = asyncio.CancelledError
+        self.open.return_value = client
+
+        with self.assertRaises(asyncio.CancelledError):
+            await monitor._async_update_data()
+        client.close.assert_awaited_once()
+        self.assertIsNone(monitor.client)
+
+    async def test_connection_errors_allow_a_delayed_monitor_reconnect(self):
+        monitor, client = self.monitor(), self.client()
+        client.read_zone_states.return_value = {2: True}
+        self.open.side_effect = [PanelError("Unreachable"), client]
+        clock = self.enterContext(patch.object(coordinator, "monotonic", return_value=200))
+
+        for _ in range(2):
+            with self.assertRaises(coordinator.UpdateFailed):
+                await monitor._async_update_data()
+        self.open.assert_awaited_once()
+
+        clock.return_value = 203
+        self.assertEqual((await monitor._async_update_data()).zones, {2: True})
+        self.assertEqual(self.open.await_count, 2)
+
+    async def test_without_monitor_pin_keeps_pac_and_disables_legacy_zone(self):
+        self.entry.data["zones"] = [{"index": 2, "name": "Door", "areas": [1]}]
+        self.entry.runtime_data = self.coord
+        self.coord.pac = MagicMock()
+        registry = self.enterContext(patch.object(binary_sensor.er, "async_get")).return_value
+        zone = SimpleNamespace(platform=binary_sensor.DOMAIN, domain="binary_sensor",
+                               unique_id="test-zone-2", disabled_by=None, entity_id="binary_sensor.door")
+        self.enterContext(patch.object(binary_sensor.er, "async_entries_for_config_entry", return_value=[zone]))
+        add_entities = Mock()
+
+        await binary_sensor.async_setup_entry(self.coord.hass, self.entry, add_entities)
+
+        entities = add_entities.call_args.args[0]
+        self.assertTrue(entities)
+        self.assertTrue(all(isinstance(entity, binary_sensor.PacBinary) for entity in entities))
+        registry.async_update_entity.assert_called_once_with(
+            "binary_sensor.door", disabled_by=binary_sensor.er.RegistryEntryDisabler.INTEGRATION
+        )
+        self.assertEqual((await self.coord._async_update_data()).zones, {})
+        self.open.assert_not_awaited()
+
+    async def test_alarm_actions_require_a_code_even_with_a_ha_default_code(self):
+        self.alarm.registry_entry.options = {
+            "alarm_control_panel": {"default_code": "1230", "other_option": True}
+        }
+        self.alarm.async_registry_entry_updated()
+        self.registry.async_update_entity_options.assert_called_once_with(
+            self.alarm.entity_id, "alarm_control_panel", {"other_option": True}
+        )
+        for action in (self.alarm.async_handle_alarm_arm_away,
+                       self.alarm.async_handle_alarm_arm_home,
+                       self.alarm.async_handle_alarm_arm_night):
+            with self.assertRaises(ServiceValidationError):
+                await action()
+        with self.assertRaisesRegex(HomeAssistantError, "viercijferige"):
+            await self.alarm.async_handle_alarm_disarm()
+        self.open.assert_not_awaited()

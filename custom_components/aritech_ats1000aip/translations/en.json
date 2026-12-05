@@ -11,7 +11,7 @@
       },
       "reconfigure": {
         "title": "Reconnect or change address",
-        "description": "The panel PIN is needed again after a Home Assistant restart or a broken connection.",
+        "description": "Check the panel address or change whether Home Assistant polls zones using a saved read-only PIN.",
         "data": {
           "host": "IP address",
           "port": "TCP port"
@@ -25,10 +25,18 @@
         }
       },
       "pin": {
-        "title": "Panel PIN",
-        "description": "Enter your panel PIN. Home Assistant will not store it. Change any default encryption key or PIN on the panel.",
+        "title": "Alarm control PIN",
+        "description": "Enter your alarm control PIN once to find the areas you can operate. Home Assistant will not save this PIN. Enable zone monitoring to provide a separate read-only PIN in the next step.",
         "data": {
-          "pin": "Panel PIN"
+          "pin": "Alarm control PIN",
+          "save_monitor_pin": "Save a PIN for zone monitoring"
+        }
+      },
+      "monitor_pin": {
+        "title": "Zone monitoring PIN",
+        "description": "Use a separate panel user with read-only access to the zone status. Home Assistant saves this PIN in the integration settings to poll the zones. Leave it blank to continue without zone sensors.",
+        "data": {
+          "monitor_pin": "Read-only user PIN"
         }
       }
     },
@@ -39,7 +47,10 @@
       "invalid_pin": "Enter exactly four digits.",
       "authentication_failed": "The ATS panel refused the PIN or the requested access.",
       "cannot_read": "The panel could not be authenticated or read. Check the key and connection.",
-      "no_areas": "The panel did not report any areas that this user can control."
+      "no_areas": "The panel did not report any areas that this user can control.",
+      "separate_monitor_pin": "Enter the PIN of a separate read-only user.",
+      "monitor_access_denied": "The panel refused the monitoring session. Check the PIN and make sure this user has read-only access to the zone status.",
+      "no_monitor_zones": "This user could not read the status of any zones. Check the user’s zone access or leave the PIN blank."
     },
     "abort": {
       "already_configured": "This ATS panel is already configured.",

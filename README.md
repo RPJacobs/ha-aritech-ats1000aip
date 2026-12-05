@@ -14,14 +14,15 @@ Gebruik **Open in HACS** om de integratie als aangepaste repository te openen. I
 2. Ga naar **Instellingen → Apparaten en diensten → Integratie toevoegen** en kies **Aritech ATS1000A-IP**.
 3. Vul het IP-adres en de TCP-poort van je centrale in. De standaardpoort is **32000**. De integratie controleert dat adres en toont het model en de firmware voordat je de sleutel invoert.
 4. Vul de 24-cijferige encryptiesleutel en de viercijferige PIN van een bevoegd paneelaccount in.
+5. Wil je zones volgen? Kies **PIN voor zonemonitoring opslaan** en gebruik een apart paneelaccount dat alleen leesrechten heeft voor de gewenste zones. Bij een bestaande installatie kun je dit via **Herconfigureren** inschakelen of weer uitzetten.
 
-De sleutel wordt in de configuratie van Home Assistant bewaard. De PIN wordt alleen tijdens het aanmelden gebruikt en wordt niet opgeslagen. Als je een standaardsleutel of standaard-PIN invoert, verschijnt een waarschuwing bij **Instellingen → Systeem → Reparaties**. Er worden geen adressen op het netwerk gescand en er worden geen pincodes automatisch geprobeerd.
+Home Assistant bewaart de sleutel en, als je daarvoor kiest, de aparte PIN voor zonemonitoring in de integratieconfiguratie. Je bedienings-PIN wordt alleen gebruikt voor de aanmelding op dat moment. Een standaardsleutel of standaard-PIN geeft een waarschuwing bij **Instellingen → Systeem → Reparaties**. Er worden geen adressen op het netwerk gescand en er worden geen pincodes automatisch geraden.
 
 ## Bediening
 
-- Elk bedienbaar gebied krijgt een standaard `alarm_control_panel`-entiteit. **Afwezig** is volledig inschakelen, **Thuis** is deelschakeling 1 en **Nacht** is deelschakeling 2. De centrale controleert de bevoegdheid opnieuw bij elke opdracht.
-- Zones die gekoppeld zijn aan deze gebieden krijgen een binaire sensor met de actuele activatiestatus en de gekoppelde gebiedsnummers. Schakelen gebeurt per gebied. De integratie overbrugt geen afzonderlijke zones.
-- Na een herstart of verbroken verbinding toont het gebied **Onbekend**. Open de alarm-entiteit, kies de gewenste stand en voer de PIN in om opnieuw te verbinden en de actie uit te voeren. Via **Herconfigureren** kun je ook alleen de meetsessie herstellen.
+- Elk bedienbaar gebied krijgt een standaard `alarm_control_panel`-entiteit. **Afwezig** is volledig inschakelen, **Thuis** is deelschakeling 1 en **Nacht** is deelschakeling 2. Voer bij iedere inschakeling en uitschakeling je bedienings-PIN in. De centrale controleert de bevoegdheid telkens opnieuw.
+- Met een opgeslagen lees-PIN krijgt iedere zone die dat account kan uitlezen een binaire sensor met de activatiestatus en, als de centrale die gegevens vrijgeeft, de gekoppelde gebiedsnummers. Home Assistant vraagt de zonestatus iedere drie seconden op via één gedeelde meetsessie. Zonder opgeslagen lees-PIN levert de integratie geen zonesensoren. De optionele PAC-sensoren werken onafhankelijk daarvan.
+- Zonder lees-PIN kan de gebiedsstatus na een herstart of verbroken verbinding **Onbekend** zijn totdat de centrale opnieuw is uitgelezen of een PAC-melding binnenkomt.
 - Bij elke alarmactie leest de integratie na het aanmelden de actuele gebiedsnamen. Een naamswijziging op de centrale wordt ook in HA zichtbaar. De entiteits-ID blijft gelijk en een eigen weergavenaam in HA heeft voorrang.
 - Na de actie leest HA de stand terug. Bij een fout verschijnt een melding onder **Meldingen**. Die verdwijnt na de volgende bevestigde actie voor dat gebied. Een alarmopdracht wordt alleen op verzoek van de bediener opnieuw verstuurd.
 

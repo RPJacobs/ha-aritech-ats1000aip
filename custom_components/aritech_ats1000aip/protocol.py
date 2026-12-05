@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import deque
+from collections.abc import Iterable
 from dataclasses import dataclass
 import re
 import secrets
@@ -19,6 +20,12 @@ BOOL = bytes.fromhex("a00001")
 FAULT = bytes.fromhex("f00000")
 AREA_STATUS = bytes.fromhex("a03102")
 ZONE_STATUS = bytes.fromhex("a03101")
+ZONE_CHANGES = bytes.fromhex("a03001")
+CONTROL_LOGIN = bytes.fromhex("c006060b060100010101010a")
+# The ATS1000A-IP releases zone names and status with MONITOR and DIAG.
+MONITOR_LOGIN = bytes.fromhex("c006060b060000000101000a")
+UNAVAILABLE_FAULTS = {1, 2, 3, 65535}
+FULL_ZONE_REFRESH_POLLS = 20
 CONTROL = {
     "away": (0x05, 0x01, (1284, 1285)),
     "home": (0x04, 0x02, (1028, 1029)),
@@ -99,6 +106,10 @@ class Client:
         self._key: bytes | None = None
         self._serial = b""
         self._authenticated = False
+        self._monitor_only = True
+        self._zone_states: dict[int, bool | None] = {}
+        self._zone_polls = 0
+        self._zone_changes_supported = True
 
     @classmethod
     async def open(cls, host: str, port: int = PORT):
@@ -173,7 +184,7 @@ class Client:
         self._serial = bytes.fromhex(identity.serial)
         return identity
 
-    async def login(self, key: str, pin: str) -> Identity:
+    async def login(self, key: str, pin: str, *, monitor_only: bool = False) -> Identity:
         if not valid_pin(pin):
             raise ValueError("Expected a four-digit panel PIN")
         identity = await self.identify()
@@ -186,7 +197,9 @@ class Client:
             raise PanelError("Truncated ATS session key response")
         await self.exchange(bytes.fromhex("c0f0010000"), VOID)
         self._key = local_part + response[3:11]
-        await self.exchange(bytes.fromhex("c006060b060100010101010a") + pin.encode("ascii") + bytes(6), VOID)
+        login = MONITOR_LOGIN if monitor_only else CONTROL_LOGIN
+        await self.exchange(login + pin.encode("ascii") + bytes(6), VOID)
+        self._monitor_only = monitor_only
         self._authenticated = True
         return identity
 
@@ -198,7 +211,7 @@ class Client:
             mask = await self.exchange(bytes([0xC0, 0x1A, kind, 0, 0]), bytes([0xA0, 0x1B, kind]))
             valid = {byte * 8 + bit + 1 for byte, flags in enumerate(mask[3:]) for bit in range(8) if flags & (1 << bit)}
         except PanelFault as err:
-            if err.number not in {1, 2, 3, 65535}:
+            if err.number not in UNAVAILABLE_FAULTS:
                 raise
             # This firmware may deny getValid.Zones while still allowing zone names.
         ranges = ((1, 8),) if kind == 2 else ((1, 128), (257, 368))
@@ -213,7 +226,7 @@ class Client:
                 try:
                     answer = await self.exchange(bytes([0xC0, 0x18, kind, 0, 3]) + start.to_bytes(2, "big"), kind_prefix)
                 except PanelFault as err:
-                    if err.number in {1, 2, 3, 65535}:
+                    if err.number in UNAVAILABLE_FAULTS:
                         break
                     raise
                 if len(answer) < 6 or answer[5] != 16 or (len(answer) - 6) % 16:
@@ -277,6 +290,20 @@ class Client:
             areas = configured
         return areas, zones
 
+    async def monitor_zones(self, known_zones: Iterable[Zone] = ()) -> list[Zone]:
+        """List zones for which the monitor session can actually read a status."""
+        zones = {zone.index: zone for zone in known_zones}
+        names = await self._names(1)
+        for index, name in names.items():
+            previous = zones.get(index)
+            if previous is None:
+                zones[index] = Zone(index, name or f"Zone {index}", ())
+            elif name:
+                zones[index] = Zone(index, name, previous.areas)
+        indices = sorted(zones)
+        states = await self.read_zone_states(indices)
+        return [zones[index] for index in indices if states[index] is not None]
+
     @staticmethod
     def _check_index(response: bytes, index: int, minimum: int):
         if len(response) < minimum or int.from_bytes(response[3:5], "big") != index:
@@ -296,9 +323,43 @@ class Client:
         self._check_index(response, index, 7)
         return bool(response[5] & 1)
 
+    async def read_zone_states(self, indices: Iterable[int]) -> dict[int, bool | None]:
+        """Poll TITAN's zone change bitmap and refresh changed or unknown zones."""
+        indices = tuple(indices)
+        if not indices:
+            return {}
+        refresh_all = not self._zone_changes_supported or self._zone_polls % FULL_ZONE_REFRESH_POLLS == 0
+        changes = b""
+        if not refresh_all:
+            try:
+                reply = await self.exchange(bytes.fromhex("c0ca010000"), ZONE_CHANGES, VOID)
+                if reply.startswith(ZONE_CHANGES):
+                    changes = reply[len(ZONE_CHANGES):]
+                else:
+                    self._zone_changes_supported = False
+            except PanelFault as err:
+                if err.number not in UNAVAILABLE_FAULTS:
+                    raise
+                self._zone_changes_supported = False
+
+        self._zone_polls += 1
+        for index in indices:
+            byte, bit = divmod(index - 1, 8)
+            # A missing byte does not prove that a zone stayed unchanged.
+            if refresh_all or index not in self._zone_states or byte >= len(changes) or changes[byte] & (1 << bit):
+                try:
+                    self._zone_states[index] = await self.zone_active(index)
+                except PanelFault as err:
+                    if err.number not in UNAVAILABLE_FAULTS:
+                        raise
+                    self._zone_states[index] = None
+        return {index: self._zone_states[index] for index in indices}
+
     async def command(self, index: int, operation: str):
         if not 1 <= index <= 8 or operation not in CONTROL:
             raise ValueError("Invalid ATS area or operation")
+        if not self._authenticated or self._monitor_only:
+            raise PanelError("An authenticated control session is required for alarm actions")
         opcode, required, accepted = CONTROL[operation]
         if not await self.rights(index) & required:
             raise PanelError("The panel user has no permission for this action")
