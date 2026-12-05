@@ -2,11 +2,13 @@
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
 from homeassistant.const import EntityCategory
+from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .pac_entity import PacEntity
+from .zone_device_class import zone_device_class
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -47,6 +49,7 @@ class ATSZone(CoordinatorEntity, BinarySensorEntity):
         self.index = zone["index"]
         self._attr_name = zone["name"]
         self._attr_extra_state_attributes = {"ats_area_numbers": list(zone["areas"])}
+        self._set_zone_type(zone.get("zone_type"))
         info = coordinator.entry.data
         self._attr_unique_id = f"{info['serial']}-zone-{self.index}"
         self._attr_device_info = {
@@ -54,6 +57,26 @@ class ATSZone(CoordinatorEntity, BinarySensorEntity):
             "name": info["name"], "manufacturer": "Aritech",
             "model": info["model"], "sw_version": info["firmware"],
         }
+
+    def _set_zone_type(self, zone_type):
+        self._zone_type = zone_type
+        self._attr_device_class = zone_device_class(zone_type, self._attr_name)
+        if zone_type is not None:
+            self._attr_extra_state_attributes = {
+                **self._attr_extra_state_attributes, "ats_zone_type": zone_type
+            }
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        zone_type = self.coordinator.zone_types.get(self.index)
+        if zone_type is not None and zone_type != self._zone_type:
+            old_device_class = self._attr_device_class
+            self._set_zone_type(zone_type)
+            if self.registry_entry and self._attr_device_class != old_device_class:
+                er.async_get(self.hass).async_update_entity(
+                    self.entity_id, original_device_class=self._attr_device_class
+                )
+        super()._handle_coordinator_update()
 
     @property
     def available(self):

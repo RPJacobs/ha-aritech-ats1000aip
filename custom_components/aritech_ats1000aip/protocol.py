@@ -19,6 +19,7 @@ VOID = bytes.fromhex("a00000")
 BOOL = bytes.fromhex("a00001")
 FAULT = bytes.fromhex("f00000")
 AREA_STATUS = bytes.fromhex("a03102")
+ZONE_RECORD = bytes.fromhex("a00801")
 ZONE_STATUS = bytes.fromhex("a03101")
 ZONE_CHANGES = bytes.fromhex("a03001")
 CONTROL_LOGIN = bytes.fromhex("c006060b060100010101010a")
@@ -47,6 +48,10 @@ class PanelFault(PanelError):
         self.number = number
 
 
+class _InvalidRecord(PanelError):
+    """A received record is incomplete or belongs to a different object."""
+
+
 @dataclass(frozen=True)
 class Identity:
     name: str
@@ -67,6 +72,7 @@ class Zone:
     index: int
     name: str
     areas: tuple[int, ...]
+    zone_type: int | None = None
 
 
 def text(payload: bytes) -> str:
@@ -253,6 +259,28 @@ class Client:
         self._check_index(response, index, 6)
         return response[5] & 7
 
+    async def _zone_record(self, index: int) -> tuple[int | None, int]:
+        response = await self.exchange(bytes.fromhex("c003010003") + index.to_bytes(2, "big"), ZONE_RECORD)
+        self._check_index(response, index, 24)
+        # The type and area mask follow the 16-byte name in each record variant.
+        return response[22] or None, response[23]
+
+    async def zone_types(self, indices: Iterable[int]) -> dict[int, int]:
+        """Read the configured types that the current session can access."""
+        types = {}
+        for index in indices:
+            try:
+                zone_type, _ = await self._zone_record(index)
+            except PanelFault as err:
+                if err.number not in UNAVAILABLE_FAULTS:
+                    raise
+            except _InvalidRecord:
+                continue
+            else:
+                if zone_type is not None:
+                    types[index] = zone_type
+        return types
+
     async def inventory(self) -> tuple[list[Area], list[Zone]]:
         areas = []
         for index, name in (await self.area_names()).items():
@@ -267,13 +295,12 @@ class Client:
         indexes = {area.index for area in areas}
         for index, name in (await self._names(1)).items():
             try:
-                response = await self.exchange(bytes.fromhex("c003010003") + index.to_bytes(2, "big"), bytes.fromhex("a00801"))
+                zone_type, area_mask = await self._zone_record(index)
             except PanelFault:
                 continue
-            self._check_index(response, index, 24)
-            memberships = tuple(area for area in sorted(indexes) if response[23] & (1 << (area - 1)))
+            memberships = tuple(area for area in sorted(indexes) if area_mask & (1 << (area - 1)))
             if memberships:
-                zones.append(Zone(index, name or f"Zone {index}", memberships))
+                zones.append(Zone(index, name or f"Zone {index}", memberships, zone_type))
         linked_areas = {area for zone in zones for area in zone.areas}
         if linked_areas:
             # Valid slots with rights are not necessarily configured partitions.
@@ -323,7 +350,7 @@ class Client:
             if previous is None:
                 zones[index] = Zone(index, name or f"Zone {index}", ())
             elif name:
-                zones[index] = Zone(index, name, previous.areas)
+                zones[index] = Zone(index, name, previous.areas, previous.zone_type)
         indices = sorted(zones)
         states = await self.read_zone_states(indices)
         return [zones[index] for index in indices if states[index] is not None]
@@ -331,7 +358,7 @@ class Client:
     @staticmethod
     def _check_index(response: bytes, index: int, minimum: int):
         if len(response) < minimum or int.from_bytes(response[3:5], "big") != index:
-            raise PanelError("ATS response does not match the requested object")
+            raise _InvalidRecord("ATS response does not match the requested object")
 
     async def area_state(self, index: int) -> AreaState | None:
         response = await self.exchange(bytes.fromhex("c0cb020003") + index.to_bytes(2, "big"), AREA_STATUS)

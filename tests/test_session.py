@@ -2,10 +2,13 @@
 
 import asyncio
 import unittest
+from unittest.mock import AsyncMock, call, patch
 
 from custom_components.aritech_ats1000aip.area import AreaState
 from custom_components.aritech_ats1000aip.framing import checked_payload, crc16, frame, FrameReader
-from custom_components.aritech_ats1000aip.protocol import Area, Client, PanelError, Zone, crypt, panel_key
+from custom_components.aritech_ats1000aip.protocol import (
+    Area, Client, PanelError, PanelFault, Zone, crypt, panel_key,
+)
 
 KEY = "246824682468246824682468"
 PIN = "2468"
@@ -28,6 +31,11 @@ def names(kind: int, name: bytes):
     return bytes([0xA0, 0x19, kind, 0, 1, 16]) + name.ljust(16, b"\0")
 
 
+def zone_record(index: int, zone_type: int, length: int) -> bytes:
+    header = bytes.fromhex("a00801") + index.to_bytes(2, "big") + bytes([16])
+    return header + bytes(16) + bytes([zone_type, 1]) + bytes(length - 24)
+
+
 class SessionTests(unittest.IsolatedAsyncioTestCase):
     async def run_panel(self, revoke=False, zone_mask_denied=False, monitor=False, arm_mode="away"):
         errors = []
@@ -43,7 +51,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             ("c0c80000030001", bytes.fromhex("a02002000107000000")),
             ("c01a010000", bytes.fromhex("a01b0101")),
             ("c0180100030001", names(1, b"Front door")),
-            ("c0030100030001", bytes.fromhex("a00801000110") + bytes(17) + b"\x01" + bytes(27)),
+            ("c0030100030001", zone_record(1, 2, 65)),
             ("c0cb0200030001", bytes.fromhex("a03102000104") + bytes(9)),
             ("c0cb0100030001", bytes.fromhex("a0310100010100")),
             ("c0c80000030001", bytes.fromhex("a020020001") + (b"\x00" if revoke else b"\x07") + bytes(3)),
@@ -143,7 +151,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 identity = await client.login(KEY, PIN, monitor_only=monitor)
                 self.assertEqual(identity.model, "ATS1000AIP")
                 if monitor:
-                    known = [Zone(1, "Door from setup", (1,)), Zone(3, "Garage", (2,))]
+                    known = [Zone(1, "Door from setup", (1,), 2), Zone(3, "Garage", (2,), 1)]
                     areas = await client.monitor_areas(known if zone_mask_denied else ())
                     expected = [Area(1, "House", None), Area(3, "Area 3", None)]
                     if zone_mask_denied:
@@ -151,7 +159,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(areas, expected)
                     zones = await client.monitor_zones(known)
                     first_name = known[0].name if zone_mask_denied else "Front door"
-                    self.assertEqual(zones, [Zone(1, first_name, (1,)), known[1]])
+                    self.assertEqual(zones, [Zone(1, first_name, (1,), 2), known[1]])
                     self.assertEqual(await client.read_zone_states([1, 3]), {1: False, 3: False})
                     self.assertEqual(await client.read_zone_states([1, 3]), {1: False, 3: False})
                     self.assertEqual(await client.read_zone_states([1, 3]), {1: True, 3: None})
@@ -161,7 +169,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     areas, zones = await client.inventory()
                     self.assertEqual((areas[0].name, areas[0].rights), ("House", 7))
-                    self.assertEqual((zones[0].name, zones[0].areas), ("Front door", (1,)))
+                    self.assertEqual(zones, [Zone(1, "Front door", (1,), 2)])
                     self.assertEqual(await client.area_state(1), AreaState.DISARMED)
                     self.assertTrue(await client.zone_active(1))
                     if revoke:
@@ -195,6 +203,31 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_monitor_uses_setup_inventory_when_zone_names_are_denied(self):
         await self.run_panel(monitor=True, zone_mask_denied=True)
+
+    async def test_zone_type_lookup_skips_unavailable_records(self):
+        client = Client(None, None)
+        responses = [
+            zone_record(1, 4, 51),
+            PanelFault(2),
+            zone_record(7, 7, 65),
+            bytes.fromhex("a00801000410"),
+            zone_record(5, 0, 65),
+            zone_record(6, 13, 65),
+        ]
+        with patch.object(client, "exchange", AsyncMock(side_effect=responses)) as exchange:
+            self.assertEqual(await client.zone_types(range(1, 7)), {1: 4, 6: 13})
+        exchange.assert_has_awaits([
+            call(bytes.fromhex("c003010003") + index.to_bytes(2, "big"), bytes.fromhex("a00801"))
+            for index in range(1, 7)
+        ])
+
+    async def test_zone_type_lookup_surfaces_connection_errors(self):
+        client = Client(None, None)
+        error = PanelError("The ATS panel closed the connection")
+        with patch.object(client, "exchange", AsyncMock(side_effect=error)):
+            with self.assertRaises(PanelError) as raised:
+                await client.zone_types([1])
+        self.assertIs(raised.exception, error)
 
     def test_key_derivation_against_existing_driver_vector(self):
         self.assertEqual(panel_key(KEY).hex(), "6ac552467a8772806ac552467a877280")

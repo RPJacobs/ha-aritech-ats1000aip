@@ -35,7 +35,20 @@ async def suspend_panel_session(entry):
 
 
 def monitor_zone_hints(data):
-    return [Zone(zone["index"], zone["name"], tuple(zone["areas"])) for zone in data.get("zones", ())]
+    return [
+        Zone(zone["index"], zone["name"], tuple(zone["areas"]), zone.get("zone_type"))
+        for zone in data.get("zones", ())
+    ]
+
+
+def stored_zones(zones):
+    results = []
+    for zone in zones:
+        data = asdict(zone)
+        if zone.zone_type is None:
+            del data["zone_type"]
+        results.append(data)
+    return results
 
 
 async def read_monitor_zones(panel_data, pin, known_zones=(), *, entry=None):
@@ -168,7 +181,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             if any(latest.get(name) != current.get(name) for name in (*changed, "monitor_pin")):
                                 errors["base"] = "connection_changed"
                             else:
-                                data = {**latest, **asdict(self._identity), **changed, "zones": [asdict(zone) for zone in zones]}
+                                data = {**latest, **asdict(self._identity), **changed, "zones": stored_zones(zones)}
                                 if key == "0" * 24:
                                     update_default_credentials_issue(self.hass, self._identity.serial, default_credentials=True)
                                 return self.async_update_reload_and_abort(entry, data=data)
@@ -230,7 +243,7 @@ class ConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     if not zones:
                         return None
                     areas = await client.monitor_areas(zones)
-                    data.update(monitor_pin=pin, zones=[asdict(zone) for zone in zones])
+                    data.update(monitor_pin=pin, zones=stored_zones(zones))
                 else:
                     areas, _ = await client.inventory()
                     if not areas:
@@ -311,7 +324,7 @@ class IntegrationOptions(config_entries.OptionsFlowWithReload):
                     elif any(current.get(field) != entry.data.get(field) for field in ("serial", "host", "port", "key")):
                         errors["base"] = "connection_changed"
                     else:
-                        replacement = {**entry.data, "monitor_pin": pin, "zones": [asdict(zone) for zone in zones]}
+                        replacement = {**entry.data, "monitor_pin": pin, "zones": stored_zones(zones)}
                         if pin in DEFAULT_PINS:
                             update_default_credentials_issue(self.hass, current["serial"], default_credentials=True)
                         return self._save_monitoring(entry, replacement)

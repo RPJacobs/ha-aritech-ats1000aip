@@ -40,6 +40,13 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         self.entry = entry
         self.client = client
         self.serial = entry.data["serial"]
+        zones = entry.data.get("zones", ()) if self.monitor_pin else ()
+        self.zone_types = {
+            zone["index"]: zone["zone_type"] for zone in zones if zone.get("zone_type") is not None
+        }
+        self._pending_zone_types = {zone["index"] for zone in zones}
+        self._monitor_checked_zone_types = False
+        self._control_checked_zone_types = False
         self.lock = asyncio.Lock()
         self._closed = False
         self._monitor_retry_at = 0.0
@@ -98,6 +105,31 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         self._monitor_retry_at = monotonic() + self._monitor_retry_interval
         self._monitor_retry_interval = min(self._monitor_retry_interval * 2, MAX_MONITOR_RETRY_INTERVAL)
 
+    async def _refresh_zone_types(self):
+        if self.client is None or not self._pending_zone_types:
+            return False
+        try:
+            zone_types = await self.client.zone_types(sorted(self._pending_zone_types))
+        except PanelError:
+            # A configuration read must not invalidate an already read status.
+            await self._close()
+            return False
+
+        self._pending_zone_types.difference_update(zone_types)
+        if all(self.zone_types.get(index) == code for index, code in zone_types.items()):
+            return False
+
+        self.zone_types.update(zone_types)
+        zones = [
+            {**zone, "zone_type": zone_types[zone["index"]]}
+            if zone["index"] in zone_types else zone
+            for zone in self.entry.data.get("zones", ())
+        ]
+        self.hass.config_entries.async_update_entry(
+            self.entry, data={**self.entry.data, "zones": zones}
+        )
+        return True
+
     async def _monitor_snapshot(self):
         if self.client is None:
             if monotonic() < self._monitor_retry_at:
@@ -118,6 +150,9 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         zones = await self.client.read_zone_states([zone["index"] for zone in self.entry.data.get("zones", ())])
         self._monitor_retry_interval = ZONE_POLL_INTERVAL
         self._monitor_retry_at = 0.0
+        if not self._monitor_checked_zone_types:
+            self._monitor_checked_zone_types = True
+            await self._refresh_zone_types()
         return Snapshot(areas, zones)
 
     async def _async_update_data(self):
@@ -231,6 +266,11 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
                 "De uitgelezen gebiedsstatus bevestigt de opdracht niet. "
                 "Controleer de stand van de centrale voordat je opnieuw probeert."
             )
+
+        if self.client is not None and not self._control_checked_zone_types:
+            self._control_checked_zone_types = True
+            if await self._refresh_zone_types():
+                self.async_set_updated_data(Snapshot(areas, zones))
 
     async def operate(self, index: int, operation: str, code: str | None):
         notification_id = f"{DOMAIN}_{self.entry.entry_id}_area_{index}"

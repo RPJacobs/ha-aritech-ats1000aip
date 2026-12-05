@@ -43,6 +43,7 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         client.login.return_value = SimpleNamespace(serial="test")
         client.area_names.return_value = {1: "New"}
         client.area_state.return_value = state
+        client.zone_types.return_value = {}
         return client
 
     async def test_login_error_then_success_on_same_entity(self):
@@ -204,7 +205,41 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         self.open.assert_awaited_once_with("example.invalid", 32000)
         client.login.assert_awaited_once_with("test", "0987", monitor_only=True)
         self.assertEqual([call.args for call in client.read_zone_states.await_args_list], [([2],), ([2],)])
+        client.zone_types.assert_awaited_once_with([2])
         client.command.assert_not_awaited()
+
+    async def test_zone_type_is_persisted_and_used_after_update(self):
+        monitor = self.monitor()
+        client = self.client(AreaState.DISARMED)
+        client.read_zone_states.return_value = {2: True}
+        client.zone_types.return_value = {2: 4}
+        self.open.return_value = client
+        zone = binary_sensor.ATSZone(monitor, self.entry.data["zones"][0])
+        zone.registry_entry = None
+        self.assertEqual(zone.device_class, "door")
+
+        with patch.object(zone, "async_write_ha_state"):
+            monitor.async_add_listener(zone._handle_coordinator_update)
+            monitor.async_set_updated_data(await monitor._async_update_data())
+        self.assertTrue(zone.is_on)
+        self.assertEqual(zone.device_class, "smoke")
+        self.assertEqual(zone.extra_state_attributes["ats_zone_type"], 4)
+        self.assertEqual(self.entry.data["zones"][0]["zone_type"], 4)
+        self.assertEqual(zone.unique_id, "test-zone-2")
+
+    async def test_zone_type_transport_error_keeps_successful_status_read(self):
+        monitor = self.monitor()
+        client = self.client(AreaState.DISARMED)
+        client.read_zone_states.return_value = {2: True}
+        client.zone_types.side_effect = self.transport_error()
+        self.open.return_value = client
+
+        snapshot = await monitor._async_update_data()
+        self.assertEqual(snapshot.zones, {2: True})
+        self.assertEqual(snapshot.areas[1], AreaState.DISARMED)
+        client.close.assert_awaited_once()
+        self.assertIsNone(monitor.client)
+        self.assertNotIn("zone_type", self.entry.data["zones"][0])
 
     async def test_reconfigure_disconnects_and_monitoring_resumes_after_flow_ends(self):
         monitor = self.monitor()
@@ -258,6 +293,7 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
             return {2: True}
 
         first.read_zone_states.side_effect = read_zones
+        control.zone_types.return_value = {2: 2}
         next_monitor.read_zone_states.return_value = {2: False}
         self.open.side_effect = [first, control, next_monitor]
 
@@ -276,7 +312,9 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         control.login.assert_awaited_once_with("test", "4321", monitor_only=False)
         control.command.assert_awaited_once_with(1, "away")
         control.read_zone_states.assert_not_awaited()
+        control.zone_types.assert_awaited_once_with([2])
         control.close.assert_awaited_once()
+        self.assertEqual(self.entry.data["zones"][0]["zone_type"], 2)
         self.assertEqual(monitor.data.areas[1], AreaState.ARMED_AWAY)
         self.assertIsNone(monitor.client)
 

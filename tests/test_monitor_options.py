@@ -81,6 +81,12 @@ class MonitorOptionsTests(unittest.IsolatedAsyncioTestCase):
         self.entries.async_schedule_reload.assert_called_once_with(self.entry.entry_id)
         self.read.assert_not_awaited()
 
+    def test_existing_zone_type_survives_monitoring_configuration(self):
+        stored = [{"index": 1, "name": "Brand hal", "areas": (1,), "zone_type": 4}]
+        hints = config_flow.monitor_zone_hints({"zones": stored})
+        self.assertEqual(hints, [Zone(1, "Brand hal", (1,), 4)])
+        self.assertEqual(config_flow.stored_zones(hints), stored)
+
     async def test_blank_pin_keeps_existing_setting(self):
         result = await self.flow.async_step_monitoring({"enabled": True})
         self.assertEqual(result["reason"], "monitoring_saved")
