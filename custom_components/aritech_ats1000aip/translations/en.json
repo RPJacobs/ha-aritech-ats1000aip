@@ -129,6 +129,20 @@
     }
   },
   "entity": {
+    "sensor": {
+      "panel_connection": {
+        "name": "Direct panel connection",
+        "state": {
+          "connected": "Connected",
+          "disconnected": "Disconnected",
+          "on_demand": "On demand",
+          "paused": "Paused for reconfiguration"
+        }
+      },
+      "last_zone_read": {
+        "name": "Last complete zone read"
+      }
+    },
     "event": {
       "sia_report": {
         "name": "SIA report",

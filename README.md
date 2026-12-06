@@ -33,6 +33,10 @@ Gebruik bij een bestaande installatie **Configureren → Zonemonitoring** om de 
 
 Dan gelden ook de bestaande firmwarebeperkingen en paneelrechten. Gebruik bij voorkeur een normale paneelgebruiker die voor de gewenste gebieden bevoegd is. Bewaar inloggegevens buiten de repository.
 
+Op de apparaatpagina toont **Diagnostiek** de **Directe paneelverbinding**. Met een opgeslagen lees-PIN volgt deze de monitorsessie. Zonder lees-PIN staat de verbinding op **Op aanvraag** totdat er een bedieningssessie actief is.
+
+Met een lees-PIN toont **Laatste volledige zone-uitlezing** ook wanneer alle ingestelde zones voor het laatst met succes zijn gecontroleerd. De weergave wordt tijdens normale polling ongeveer elke minuut bijgewerkt. Bij een verbroken verbinding blijft de laatste geslaagde uitlezing zichtbaar. Als PAC is ingesteld, staan de **PAC laatste online-test** en **PAC online** op dezelfde apparaatpagina.
+
 ## Tests
 
 ```sh

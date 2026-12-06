@@ -3,7 +3,7 @@
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 import logging
 from time import monotonic
 
@@ -11,6 +11,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.config_entries import SOURCE_RECONFIGURE
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
 
 from .area import AreaState
 from .const import DOMAIN
@@ -43,6 +44,7 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         self.client = client
         self.serial = entry.data["serial"]
         self.last_zone_activity: dict[int, float] = {}
+        self.last_zone_read_at: datetime | None = None
         zones = entry.data.get("zones", ()) if self.monitor_pin else ()
         self.zone_types = {
             zone["index"]: zone["zone_type"] for zone in zones if zone.get("zone_type") is not None
@@ -55,6 +57,14 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         self._monitor_retry_at = 0.0
         self._monitor_retry_interval = MONITOR_RETRY_INTERVAL
         self._monitor_error = "De verbinding voor zonemonitoring is verbroken."
+        self._monitor_connection: str | None = None
+
+    @property
+    def panel_connection(self) -> str | None:
+        """Report direct session health independently of PAC and control handoffs."""
+        if self.monitor_pin:
+            return self._monitor_connection
+        return "connected" if self.client is not None else "on_demand"
 
     async def close(self):
         self._closed = True
@@ -66,6 +76,7 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         async with self.lock:
             await self._close()
             if not self._closed:
+                self._monitor_connection = "paused"
                 self.async_set_updated_data(Snapshot({}, {}))
 
     @asynccontextmanager
@@ -151,6 +162,8 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
 
         areas = await self._read_areas()
         zones = await self.client.read_zone_states([zone["index"] for zone in self.entry.data.get("zones", ())])
+        if zones and all(state is not None for state in zones.values()):
+            self.last_zone_read_at = dt_util.utcnow()
         observed_at = monotonic()
         for index, active in zones.items():
             if active is True:
@@ -160,6 +173,7 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         if not self._monitor_checked_zone_types:
             self._monitor_checked_zone_types = True
             await self._refresh_zone_types()
+        self._monitor_connection = "connected" if self.client is not None else "disconnected"
         return Snapshot(areas, zones)
 
     async def _async_update_data(self):
@@ -172,6 +186,7 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
                 match_context={"source": SOURCE_RECONFIGURE, "entry_id": self.entry.entry_id},
             ):
                 await self._close()
+                self._monitor_connection = "paused"
                 return Snapshot({}, {})
             try:
                 if self.monitor_pin:
@@ -179,12 +194,17 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
                 if self.client:
                     return Snapshot(await self._read_areas(), {})
                 return self.data if self.last_update_success and self.data else Snapshot({}, {})
+            except UpdateFailed:
+                self._monitor_connection = "disconnected"
+                raise
             except PanelError as err:
                 if self.monitor_pin:
+                    self._monitor_connection = "disconnected"
                     self._delay_monitor_retry("De verbinding voor zonemonitoring is verbroken.")
                 await self._close()
                 raise UpdateFailed("De ATS-sessie is verbroken") from err
             except asyncio.CancelledError:
+                self._monitor_connection = "disconnected"
                 await self._close()
                 raise
 

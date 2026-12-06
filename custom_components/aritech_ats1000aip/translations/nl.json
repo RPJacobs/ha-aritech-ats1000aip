@@ -129,6 +129,20 @@
     }
   },
   "entity": {
+    "sensor": {
+      "panel_connection": {
+        "name": "Directe paneelverbinding",
+        "state": {
+          "connected": "Verbonden",
+          "disconnected": "Verbroken",
+          "on_demand": "Op aanvraag",
+          "paused": "Gepauzeerd voor herconfiguratie"
+        }
+      },
+      "last_zone_read": {
+        "name": "Laatste volledige zone-uitlezing"
+      }
+    },
     "event": {
       "sia_report": {
         "name": "SIA-melding",

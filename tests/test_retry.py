@@ -1,6 +1,7 @@
 """HA regression tests for retrying from the alarm entity and live area labels."""
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 from importlib.util import find_spec
 from types import SimpleNamespace
 import unittest
@@ -10,7 +11,7 @@ from custom_components.aritech_ats1000aip.area import AreaState
 
 if find_spec("homeassistant"):
     from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-    from custom_components.aritech_ats1000aip import alarm_control_panel, binary_sensor, coordinator
+    from custom_components.aritech_ats1000aip import alarm_control_panel, binary_sensor, coordinator, sensor
     from custom_components.aritech_ats1000aip.protocol import (
         ArmIssue,
         ArmingBlocked,
@@ -312,6 +313,74 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         client.zone_types.assert_awaited_once_with([2])
         client.command.assert_not_awaited()
 
+    async def test_diagnostics_keep_last_complete_zone_read_across_connection_loss(self):
+        monitor = self.monitor()
+        self.entry.runtime_data = monitor
+        self.entry.data["zones"].append({"index": 3, "name": "Motion", "areas": [1]})
+        monitor.pac = MagicMock(entry=self.entry, last_test=None)
+        add_entities = Mock()
+        await sensor.async_setup_entry(monitor.hass, self.entry, add_entities)
+        connection, last_read, pac_test, *_ = add_entities.call_args.args[0]
+        self.assertEqual(connection.device_info, pac_test.device_info)
+        self.assertEqual(last_read.device_info, pac_test.device_info)
+        self.assertEqual(connection.entity_category, pac_test.entity_category)
+        self.assertIsNone(connection.native_value)
+        self.assertIsNone(last_read.native_value)
+
+        client, recovered = self.client(), self.client()
+        client.read_zone_states.side_effect = [
+            {2: False, 3: False}, {2: True, 3: None}, {2: True, 3: False}, self.transport_error(),
+        ]
+        recovered.read_zone_states.return_value = {2: False, 3: True}
+        self.open.side_effect = [client, recovered]
+        clock = self.enterContext(patch.object(coordinator, "monotonic", return_value=200))
+        utcnow = self.enterContext(patch.object(coordinator.dt_util, "utcnow"))
+        write_state = self.enterContext(patch.object(last_read, "async_write_ha_state"))
+        monitor.async_add_listener(last_read._handle_coordinator_update)
+        start = datetime(2026, 12, 6, 9, tzinfo=timezone.utc)
+        utcnow.return_value = start
+
+        await monitor.async_refresh()
+        self.assertEqual(connection.native_value, "connected")
+        self.assertEqual(last_read.native_value, start)
+        utcnow.return_value += timedelta(seconds=1)
+        await monitor.async_refresh()
+        self.assertEqual(monitor.last_zone_read_at, start)
+
+        utcnow.return_value += timedelta(seconds=1)
+        await monitor.async_refresh()
+        self.assertEqual(monitor.last_zone_read_at, start + timedelta(seconds=2))
+        self.assertEqual(last_read.native_value, start)
+        write_state.assert_called_once()
+
+        monitor.pac.last_test = start + timedelta(seconds=3)
+        await monitor.async_refresh()
+        self.assertEqual(connection.native_value, "disconnected")
+        self.assertTrue(connection.available)
+        self.assertTrue(last_read.available)
+        self.assertEqual(last_read.native_value, start + timedelta(seconds=2))
+        self.assertEqual(pac_test.native_value, start + timedelta(seconds=3))
+
+        clock.return_value += 3
+        utcnow.return_value += timedelta(seconds=4)
+        await monitor.async_refresh()
+        self.assertEqual(connection.native_value, "connected")
+        self.assertEqual(last_read.native_value, start + timedelta(seconds=6))
+
+        utcnow.return_value += timedelta(minutes=1)
+        await monitor.async_refresh()
+        self.assertEqual(last_read.native_value, start + timedelta(seconds=66))
+
+    async def test_connection_diagnostics_stays_on_demand_without_monitor_pin(self):
+        self.entry.runtime_data = self.coord
+        add_entities = Mock()
+        await sensor.async_setup_entry(self.coord.hass, self.entry, add_entities)
+        connection, = add_entities.call_args.args[0]
+        self.assertEqual(connection.native_value, "on_demand")
+        await self.coord.async_refresh()
+        self.assertEqual(connection.native_value, "on_demand")
+        self.open.assert_not_awaited()
+
     async def test_zone_type_is_persisted_and_used_after_update(self):
         monitor = self.monitor()
         client = self.client(AreaState.DISARMED)
@@ -354,12 +423,14 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         active = monitor.hass.config_entries.flow.async_progress_by_handler
 
         self.assertEqual((await monitor._async_update_data()).zones, {2: False})
+        self.assertEqual(monitor.panel_connection, "connected")
         active.return_value = [{"flow_id": "reconfigure-panel"}]
         await monitor.async_disconnect()
 
         original.close.assert_awaited_once()
         self.assertEqual(monitor.data, coordinator.Snapshot({}, {}))
         self.assertEqual(await monitor._async_update_data(), coordinator.Snapshot({}, {}))
+        self.assertEqual(monitor.panel_connection, "paused")
         self.open.assert_awaited_once()
         active.assert_called_with(
             coordinator.DOMAIN,
@@ -369,6 +440,7 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
 
         active.return_value = []
         self.assertEqual((await monitor._async_update_data()).zones, {2: True})
+        self.assertEqual(monitor.panel_connection, "connected")
         resumed.login.assert_awaited_once_with("test", "0987", monitor_only=True)
 
     async def test_monitor_code_never_switches_the_alarm(self):
@@ -411,6 +483,7 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         await poll
         await arm
 
+        self.assertEqual(monitor.panel_connection, "connected")
         first.close.assert_awaited_once()
         first.command.assert_not_awaited()
         control.login.assert_awaited_once_with("test", "4321", monitor_only=False)
