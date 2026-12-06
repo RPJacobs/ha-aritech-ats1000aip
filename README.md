@@ -2,7 +2,7 @@
 
 [![Open in HACS](https://my.home-assistant.io/badges/hacs_repository.svg?owner=RPJacobs&repository=ha-aritech-ats1000aip&category=integration)](https://my.home-assistant.io/redirect/hacs_repository/?owner=RPJacobs&repository=ha-aritech-ats1000aip&category=integration)
 
-Deze integratie verbindt Home Assistant rechtstreeks via TCP met een Aritech Advisor Advanced ATS1000A-IP. De integratie draait volledig in Python, zonder PHP, aparte webapp of sessieserver.
+Deze integratie verbindt Home Assistant rechtstreeks via TCP met een Aritech Advisor Advanced ATS1000A-IP. De integratie draait volledig in Python.
 
 De protocolwiki beschrijft de ATS-IP-sessie, de gebieds- en zonebits, het bevestigen van alarmopdrachten en de SIA+-ontvanger. [Lees de protocolwiki](https://github.com/RPJacobs/ha-aritech-ats1000aip/wiki).
 
