@@ -1,0 +1,8 @@
+# Werkwijze voor de HA-integratie
+
+Gebruik [GitHub Releases](https://github.com/RPJacobs/ha-aritech-ats1000aip/releases) als wijzigingslogboek. Publiceer functionele wijzigingen na de lokale tests via GitHub en laat HACS de uitgebrachte versie installeren.
+
+1. Werk in deze repository. Voer de tests uit met `python3 -m unittest discover -s tests -v`. Gebruik voor tests die Home Assistant nodig hebben de HA-runtime. Noteer overgeslagen tests en vermeld het als je de wijziging tijdelijk op een draaiende installatie test.
+2. Werk voor een functionele release `custom_components/aritech_ats1000aip/manifest.json` bij. Test de versie die je gaat publiceren. Commit en push de wijziging met een overeenkomende `v`-tag. Gebruik de bestaande GitHub Actions-route via `publish/<tag>` om de stabiele release met korte release notes te publiceren. Documentatiewijzigingen kunnen rechtstreeks naar GitHub zonder nieuwe HACS-versie.
+3. Controleer op GitHub dat de stabiele release bestaat en de tag naar de geteste commit wijst. Controleer de daadwerkelijk actieve versie als je ook in Home Assistant installeert. Een GitHub-release maakt een update beschikbaar in HACS.
+4. Rapporteer bij afronding welke versie of commit lokaal is getest, welke GitHub-release is gepubliceerd en welke versie Home Assistant actief draait voor zover geverifieerd. Als iets nog openstaat, benoem die stap expliciet. Vermeld een tijdelijke lokale installatie zolang die afwijkt van de release. Als de publicatie wordt uitgesteld, leg de geteste commit en de open publicatiestap vast bij het bijbehorende GitHub-issue of de pull request.

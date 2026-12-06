@@ -43,6 +43,10 @@ Meld je na het onderhoud af bij de andere app en zet **Installateurstoegang** ui
 
 Met een lees-PIN toont **Laatste volledige zone-uitlezing** ook wanneer alle ingestelde zones voor het laatst met succes zijn gecontroleerd. De weergave wordt tijdens normale polling ongeveer elke minuut bijgewerkt. Bij een verbroken verbinding blijft de laatste geslaagde uitlezing zichtbaar. Als PAC is ingesteld, staan de **PAC laatste online-test** en **PAC online** op dezelfde apparaatpagina.
 
+## Wijzigingen volgen
+
+Per versie staan de wijzigingen in [GitHub Releases](https://github.com/RPJacobs/ha-aritech-ats1000aip/releases). HACS biedt de gepubliceerde versies aan. De werkwijze voor testen en publiceren staat in [AGENTS.md](AGENTS.md).
+
 ## Tests
 
 ```sh
