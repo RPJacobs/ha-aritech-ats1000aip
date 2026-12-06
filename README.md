@@ -29,6 +29,7 @@ Gebruik bij een bestaande installatie **Configureren → Zonemonitoring** om de 
 - Zonder lees-PIN kan de gebiedsstatus na een herstart of verbroken verbinding **Onbekend** zijn totdat de centrale opnieuw is uitgelezen of een PAC-melding binnenkomt.
 - Bij elke alarmactie leest de integratie na het aanmelden de actuele gebiedsnamen. Een naamswijziging op de centrale wordt ook in HA zichtbaar. De entiteits-ID blijft gelijk en een eigen weergavenaam in HA heeft voorrang.
 - Na de actie leest HA de stand terug. Bij een tijdelijke verbindingsfout vóór het versturen probeert HA de aanmelding één keer opnieuw. Bij een fout verschijnt een melding met de gebiedsnaam. Die verdwijnt na de volgende bevestigde actie voor dat gebied. Een verstuurde alarmopdracht wordt alleen op verzoek van de bediener opnieuw verstuurd.
+- Als de centrale inschakelen blokkeert, vermeldt Home Assistant de reden en waar mogelijk de naam van de betrokken zone of het apparaat. Bij een bevestigde uitschakelopdracht met een nog ongewijzigde status leest Home Assistant de gebiedsstatus kort opnieuw uit.
 
 Dan gelden ook de bestaande firmwarebeperkingen en paneelrechten. Gebruik bij voorkeur een normale paneelgebruiker die voor de gewenste gebieden bevoegd is. Bewaar inloggegevens buiten de repository.
 

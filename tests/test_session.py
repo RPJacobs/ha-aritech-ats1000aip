@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, call, patch
 from custom_components.aritech_ats1000aip.area import AreaState
 from custom_components.aritech_ats1000aip.framing import checked_payload, crc16, frame, FrameReader
 from custom_components.aritech_ats1000aip.protocol import (
-    Area, Client, PanelError, PanelFault, Zone, crypt, panel_key,
+    Area, ArmingBlocked, ArmIssue, Client, PanelError, PanelFault, Zone, crypt, panel_key,
 )
 
 KEY = "246824682468246824682468"
@@ -27,8 +27,8 @@ def identified():
     return bytes(packet)
 
 
-def names(kind: int, name: bytes):
-    return bytes([0xA0, 0x19, kind, 0, 1, 16]) + name.ljust(16, b"\0")
+def names(kind: int, name: bytes, index: int = 1):
+    return bytes([0xA0, 0x19, kind]) + index.to_bytes(2, "big") + bytes([16]) + name.ljust(16, b"\0")
 
 
 def zone_record(index: int, zone_type: int, length: int) -> bytes:
@@ -37,8 +37,12 @@ def zone_record(index: int, zone_type: int, length: int) -> bytes:
 
 
 class SessionTests(unittest.IsolatedAsyncioTestCase):
-    async def run_panel(self, revoke=False, zone_mask_denied=False, monitor=False, arm_mode="away"):
+    async def run_panel(
+        self, revoke=False, zone_mask_denied=False, monitor=False, arm_mode="away",
+        *, blocked_status=None, issue_frames=(), late_issue_reply=None,
+    ):
         errors = []
+        blocked = None
         completed = asyncio.Event()
         actions = [
             ("c003500000", identified()),
@@ -97,19 +101,28 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                 ("c0180100030101", bytes.fromhex("f00000ffff")),
             ]
         if not revoke and not monitor:
-            opcode, status = {"away": ("05", "01"), "home": ("04", "02")}[arm_mode]
+            opcode, status = {"away": ("05", "01"), "home": ("04", "02"), "night": ("10", "")}[arm_mode]
             actions.extend([
                 ("c0cc" + opcode + "00040100", bytes.fromhex("a000030102")),
-                ("c0cf5100030102", BOOL_OK),
-                ("c0ce0000030102", bytes.fromhex("a02000" + opcode + "04")),
-                ("c0cd0000030102", VOID),
-                ("c0cb0200030001", bytes.fromhex("a031020001" + status) + bytes(9)),
-                ("c0c80000030001", bytes.fromhex("a02002000107000000")),
-                ("c0cc0300040100", bytes.fromhex("a000030304")),
-                ("c0cf3100030304", BOOL_OK),
-                ("c0cd0000030304", VOID),
+                ("c0cf5100030102", BOOL_OK if blocked_status is None else bytes.fromhex("a02000" + blocked_status)),
             ])
-        actions.append(("c00f060000", VOID))
+            if blocked_status is None:
+                actions.extend([
+                    ("c0ce0000030102", bytes.fromhex("a02000" + opcode + "04")),
+                    ("c0cd0000030102", VOID),
+                    ("c0cb0200030001", bytes.fromhex("a031020001" + status) + bytes(9)),
+                    ("c0c80000030001", bytes.fromhex("a02002000107000000")),
+                    ("c0cc0300040100", bytes.fromhex("a000030304")),
+                    ("c0cf3100030304", BOOL_OK),
+                    ("c0cd0000030304", VOID),
+                ])
+            else:
+                actions.extend(issue_frames)
+                actions.append(("c0cd0000030102", (late_issue_reply, VOID) if late_issue_reply else VOID))
+                if late_issue_reply is None:
+                    actions.append(("c0cb0200030001", bytes.fromhex("a03102000104") + bytes(9)))
+        if late_issue_reply is None:
+            actions.append(("c00f060000", VOID))
 
         async def mock(reader, writer):
             parser = FrameReader()
@@ -129,11 +142,13 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                         self.assertTrue(request.hex().startswith(prefix), f"Wrong ATS request at step {position}")
                         if position == 2:
                             local_part = request[5:13]
-                        raw = response + crc16(response).to_bytes(2, "big")
-                        nonce = b"12345678"
-                        packet = nonce + crypt(key, nonce, SERIAL, raw) if key else raw
-                        writer.write(frame(packet))
-                        await writer.drain()
+                        if response is not None:
+                            for reply in response if isinstance(response, tuple) else (response,):
+                                raw = reply + crc16(reply).to_bytes(2, "big")
+                                nonce = b"12345678"
+                                packet = nonce + crypt(key, nonce, SERIAL, raw) if key else raw
+                                writer.write(frame(packet))
+                            await writer.drain()
                         if position == 3:
                             key = local_part + b"remotek1"
                         position += 1
@@ -175,6 +190,15 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
                     if revoke:
                         with self.assertRaisesRegex(PanelError, "no permission"):
                             await client.command(1, "away")
+                    elif blocked_status is not None:
+                        with self.assertRaises(ArmingBlocked) as raised:
+                            await client.command(1, arm_mode)
+                        blocked = raised.exception
+                        self.assertEqual(blocked.session_usable, late_issue_reply is None)
+                        if blocked.session_usable:
+                            self.assertEqual(await client.area_state(1), AreaState.DISARMED)
+                        else:
+                            self.assertTrue(client._writer.is_closing())
                     else:
                         await client.command(1, arm_mode)
                         expected_state = AreaState.ARMED_HOME if arm_mode == "home" else AreaState.ARMED_AWAY
@@ -185,6 +209,7 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(completed.wait(), 2)
         if errors:
             raise errors[0]
+        return blocked
 
     async def test_login_read_arm_and_disarm(self):
         await self.run_panel()
@@ -194,6 +219,57 @@ class SessionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_rights_are_rechecked_before_command(self):
         await self.run_panel(revoke=True)
+
+    async def test_blocked_home_reads_zone_numbers_and_deduplicates_events(self):
+        zone7 = bytes.fromhex("a0200101010100040000010007001f")
+        zone12 = bytes.fromhex("a020010102010004000001000c001f")
+        blocked = await self.run_panel(arm_mode="home", blocked_status="0402", issue_frames=[
+            ("c0cf552100010200", zone7),
+            ("c0cf552100010201", zone7),
+            ("c0cf552100010201", zone12),
+            ("c0cf552100010201", VOID),
+        ])
+        self.assertIn("actieve zones", blocked.reason)
+        self.assertTrue(blocked.complete)
+        self.assertEqual(blocked.issues, (
+            ArmIssue(7, "ZoneNames", "Zone 7", "Open of actief"),
+            ArmIssue(12, "ZoneNames", "Zone 12", "Open of actief"),
+        ))
+
+    async def test_blocked_night_keeps_partial_hardware_faults_after_refusal(self):
+        battery = bytes.fromhex("a02001010401000100000400020013")
+        blocked = await self.run_panel(arm_mode="night", blocked_status="1001", issue_frames=[
+            ("c0cf522100010200", battery),
+            ("c0cf522100010201", bytes.fromhex("f000000002")),
+        ])
+        self.assertIn("storing", blocked.reason)
+        self.assertFalse(blocked.complete)
+        self.assertEqual(blocked.issues, (ArmIssue(2, "DGPNames", "Uitbreidingsmodule 2", "Accustoring"),))
+
+    async def test_blocked_away_ignores_late_issue_during_context_cleanup_and_closes(self):
+        late = bytes.fromhex("a02001010501000000000100040023")
+        blocked = await self.run_panel(blocked_status="0503", issue_frames=[
+            ("c0cf572100010200", None),
+        ], late_issue_reply=late)
+        self.assertIn("overbrugde zones", blocked.reason)
+        self.assertFalse(blocked.complete)
+        self.assertEqual(blocked.issues, ())
+
+    async def test_targeted_zone_names_reuse_blocks_and_limit_sparse_reads(self):
+        client = Client(None, None)
+        responses = [
+            names(1, b"Voordeur", 7) + b"Raam".ljust(16, b"\0"),
+            PanelFault(2),
+            names(1, b"Schuur", 257),
+        ]
+        with patch.object(client, "exchange", AsyncMock(side_effect=responses)) as exchange:
+            self.assertEqual(await client.zone_names([7, 8, 24, 257, 368, 0, 129]), {
+                7: "Voordeur", 8: "Raam", 257: "Schuur",
+            })
+        self.assertEqual(exchange.await_args_list, [
+            call(bytes.fromhex("c018010003") + index.to_bytes(2, "big"), bytes.fromhex("a01901"), timeout=1.0)
+            for index in (7, 24, 257)
+        ])
 
     async def test_names_are_read_when_zone_mask_is_unsupported(self):
         await self.run_panel(zone_mask_denied=True)

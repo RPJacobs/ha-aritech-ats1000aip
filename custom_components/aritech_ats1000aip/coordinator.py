@@ -15,13 +15,14 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from .area import AreaState
 from .const import DOMAIN
 from .framing import FrameError
-from .protocol import Client, PanelError, PanelFault, valid_pin
+from .protocol import ArmingBlocked, Client, PanelError, PanelFault, valid_pin
 
 LOGGER = logging.getLogger(__name__)
 ZONE_POLL_INTERVAL = 1
 MONITOR_RETRY_INTERVAL = 3
 MAX_MONITOR_RETRY_INTERVAL = 60
 CONTROL_SESSION_RELEASE_DELAY = 0.5
+DISARM_STATUS_RECHECK_DELAYS = (0.25, 0.75)
 
 
 @dataclass(frozen=True)
@@ -224,6 +225,40 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
                     f"Aanmelden bij de centrale mislukt. Er is geen alarmopdracht verstuurd. ({detail})"
                 ) from err
 
+    async def _confirm_disarm(self, index, areas):
+        for delay in DISARM_STATUS_RECHECK_DELAYS:
+            if areas.get(index) is AreaState.DISARMED:
+                break
+            await asyncio.sleep(delay)
+            try:
+                areas[index] = await self.client.area_state(index)
+            except PanelFault:
+                areas[index] = None
+                break
+
+    async def _arming_blocked_message(self, error: ArmingBlocked) -> str:
+        names = {zone["index"]: zone["name"] for zone in self.entry.data.get("zones", ()) if zone.get("name")}
+        missing = {issue.index for issue in error.issues if issue.family == "ZoneNames" and issue.index not in names}
+        if missing and self.client is not None:
+            try:
+                names.update(await self.client.zone_names(sorted(missing)))
+            except PanelFault:
+                pass
+            except PanelError:
+                await self._close()
+
+        message = error.reason
+        if error.issues:
+            affected = []
+            for issue in error.issues:
+                name = names.get(issue.index) if issue.family == "ZoneNames" else None
+                obj = f"{name} ({issue.object_label.lower()})" if name else issue.object_label
+                affected.append(f"{obj} · {issue.label}")
+            message += " " + ", ".join(affected) + "."
+        if not error.complete:
+            message += " De centrale gaf geen volledige probleemlijst terug."
+        return message
+
     async def _operate(self, index, operation, code):
         zones = self.data.zones if self.monitor_pin and self.last_update_success and self.data else {}
         try:
@@ -238,11 +273,19 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
             await self.client.command(index, operation)
         except PanelError as err:
             command_error = err
+        if isinstance(command_error, ArmingBlocked) and not command_error.session_usable:
+            await self._close()
+            self.async_set_updated_data(Snapshot({}, zones))
+            raise HomeAssistantError(await self._arming_blocked_message(command_error)) from command_error
         try:
             areas = await self._read_areas()
+            if command_error is None and operation == "disarm":
+                await self._confirm_disarm(index, areas)
         except PanelError as err:
             await self._close()
             self.async_set_updated_data(Snapshot({}, zones))
+            if isinstance(command_error, ArmingBlocked):
+                raise HomeAssistantError(await self._arming_blocked_message(command_error)) from command_error
             raise HomeAssistantError(
                 "De gebiedsstatus kon na de bediening niet worden gelezen. "
                 "Controleer de stand van de centrale voordat je opnieuw probeert."
@@ -256,6 +299,8 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
             await self._close()
         finally:
             self.async_set_updated_data(Snapshot(areas, zones))
+        if isinstance(command_error, ArmingBlocked):
+            raise HomeAssistantError(await self._arming_blocked_message(command_error)) from command_error
         if command_error is not None:
             raise HomeAssistantError(
                 f"De centrale heeft de opdracht niet bevestigd. Controleer de gebiedsstatus "

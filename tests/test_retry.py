@@ -11,7 +11,12 @@ from custom_components.aritech_ats1000aip.area import AreaState
 if find_spec("homeassistant"):
     from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
     from custom_components.aritech_ats1000aip import alarm_control_panel, binary_sensor, coordinator
-    from custom_components.aritech_ats1000aip.protocol import PanelError, PanelFault
+    from custom_components.aritech_ats1000aip.protocol import (
+        ArmIssue,
+        ArmingBlocked,
+        PanelError,
+        PanelFault,
+    )
 
 
 @unittest.skipUnless(find_spec("homeassistant"), "Requires Home Assistant")
@@ -179,6 +184,101 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         self.notify.async_dismiss.assert_not_called()
         self.notify.async_create.assert_called_once()
         self.assertEqual(self.notify.async_create.call_args.args[-2:], ("Aritech · New", "aritech_ats1000aip_entry_area_1"))
+
+    async def test_blocked_arm_reports_zone_names_from_entry_and_current_session(self):
+        self.entry.data["zones"] = [{"index": 2, "name": "Voordeur", "areas": [1]}]
+        client = self.client(AreaState.DISARMED)
+        client.area_names.return_value = {1: "Huisch"}
+        client.zone_names.return_value = {6: "Kelderraam"}
+        client.command.side_effect = ArmingBlocked(
+            "Actieve zones verhinderen het inschakelen.",
+            issues=(
+                ArmIssue(2, "ZoneNames", "Zone 2", "Open of actief"),
+                ArmIssue(6, "ZoneNames", "Zone 6", "Open of actief"),
+                ArmIssue(9, "ZoneNames", "Zone 9", "Open of actief"),
+            ),
+            complete=True,
+        )
+        self.open.return_value = client
+
+        with self.assertRaises(HomeAssistantError) as error:
+            await self.alarm.async_alarm_arm_away("4321")
+
+        message = str(error.exception)
+        for detail in ("Actieve zones", "Voordeur", "Kelderraam", "Zone 9", "Open of actief"):
+            self.assertIn(detail, message)
+        self.open.assert_awaited_once()
+        client.command.assert_awaited_once_with(1, "away")
+        client.zone_names.assert_awaited_once()
+        self.assertCountEqual(client.zone_names.await_args.args[0], [6, 9])
+        self.notify.async_create.assert_called_once_with(
+            self.coord.hass, message, "Aritech · Huisch", "aritech_ats1000aip_entry_area_1"
+        )
+        self.notify.async_dismiss.assert_not_called()
+
+    async def test_blocked_arm_keeps_partial_reason_when_area_status_read_fails(self):
+        self.entry.data["areas"][0]["name"] = "Huisch"
+        self.entry.data["zones"] = [{"index": 2, "name": "Voordeur", "areas": [1]}]
+        client = self.client()
+        client.area_names.return_value = {1: "Huisch"}
+        client.area_state.side_effect = self.transport_error()
+        client.command.side_effect = ArmingBlocked(
+            "Actieve zones verhinderen het inschakelen.",
+            issues=(ArmIssue(2, "ZoneNames", "Zone 2", "Open of actief"),),
+            complete=False,
+        )
+        self.open.return_value = client
+
+        with self.assertRaises(HomeAssistantError) as error:
+            await self.alarm.async_alarm_arm_away("4321")
+
+        message = str(error.exception)
+        self.assertIn("Actieve zones", message)
+        self.assertIn("Voordeur", message)
+        self.assertRegex(message, r"(?i)onvolledig|niet volledig|geen volledige")
+        self.open.assert_awaited_once()
+        client.command.assert_awaited_once_with(1, "away")
+        client.zone_names.assert_not_awaited()
+        client.close.assert_awaited_once()
+        self.notify.async_create.assert_called_once_with(
+            self.coord.hass, message, "Aritech · Huisch", "aritech_ats1000aip_entry_area_1"
+        )
+
+    async def test_blocked_arm_keeps_reason_when_rejection_invalidates_session(self):
+        client = self.client()
+        client.command.side_effect = ArmingBlocked(
+            "Actieve zones verhinderen het inschakelen.",
+            issues=(ArmIssue(2, "ZoneNames", "Zone 2", "Open of actief"),),
+            complete=False,
+            session_usable=False,
+        )
+        self.open.return_value = client
+
+        with self.assertRaisesRegex(HomeAssistantError, r"(?s)Actieve zones.*Zone 2"):
+            await self.alarm.async_alarm_arm_away("4321")
+
+        self.open.assert_awaited_once()
+        client.command.assert_awaited_once_with(1, "away")
+        client.zone_names.assert_not_awaited()
+        client.area_names.assert_not_awaited()
+        client.area_state.assert_not_awaited()
+        client.close.assert_awaited_once()
+
+    async def test_acknowledged_disarm_rechecks_stale_area_state_without_another_command(self):
+        client = self.client()
+        client.area_state.side_effect = [AreaState.ARMED_AWAY, AreaState.DISARMED]
+        self.open.return_value = client
+        pause = self.enterContext(patch.object(coordinator.asyncio, "sleep", new_callable=AsyncMock))
+
+        await self.alarm.async_alarm_disarm("4321")
+
+        self.open.assert_awaited_once()
+        client.command.assert_awaited_once_with(1, "disarm")
+        self.assertEqual(client.area_state.await_args_list, [call(1), call(1)])
+        pause.assert_awaited_once_with(0.25)
+        self.assertEqual(self.alarm.alarm_state.value, "disarmed")
+        self.notify.async_create.assert_not_called()
+        self.notify.async_dismiss.assert_called_once()
 
     async def test_invalid_pin_does_not_open_connection(self):
         with self.assertRaisesRegex(HomeAssistantError, "viercijferige"):
