@@ -443,6 +443,66 @@ class RetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(monitor.panel_connection, "connected")
         resumed.login.assert_awaited_once_with("test", "0987", monitor_only=True)
 
+    async def test_maintenance_closes_monitor_and_blocks_direct_connections_until_resume(self):
+        monitor = self.monitor()
+        original, resumed = self.client(), self.client()
+        original.read_zone_states.return_value = {2: False}
+        resumed.read_zone_states.return_value = {2: True}
+        self.open.side_effect = [original, resumed]
+        self.addAsyncCleanup(monitor.close)
+
+        await monitor.async_refresh()
+        await monitor.async_pause_for_maintenance()
+        await monitor.async_pause_for_maintenance()
+
+        original.close.assert_awaited_once()
+        self.assertTrue(monitor.maintenance_paused)
+        self.assertEqual(monitor.panel_connection, "paused")
+        self.assertEqual(monitor.data, coordinator.Snapshot({}, {}))
+        self.assertEqual(await monitor._async_update_data(), coordinator.Snapshot({}, {}))
+        with self.assertRaisesRegex(HomeAssistantError, "installateursonderhoud"):
+            await monitor.operate(1, "away", "4321")
+        original.command.assert_not_awaited()
+        self.open.assert_awaited_once()
+
+        await monitor.async_resume_from_maintenance()
+
+        self.assertFalse(monitor.maintenance_paused)
+        self.assertEqual((await monitor._async_update_data()).zones, {2: True})
+        self.assertEqual(monitor.panel_connection, "connected")
+        resumed.login.assert_awaited_once_with("test", "0987", monitor_only=True)
+
+    async def test_maintenance_timeout_resumes_and_stale_timeout_preserves_new_pause(self):
+        self.addAsyncCleanup(self.coord.close)
+        direct = self.client()
+        self.coord.client = direct
+        tasks = []
+
+        def create_task(coro):
+            task = asyncio.create_task(coro)
+            tasks.append(task)
+            return task
+
+        self.coord.hass.async_create_task.side_effect = create_task
+        async def wait_for_timeout():
+            while not tasks:
+                await asyncio.sleep(0)
+            await tasks[0]
+
+        with patch.object(coordinator, "MAINTENANCE_DURATION", timedelta(0)):
+            await self.coord.async_pause_for_maintenance()
+            first_timer = self.coord._maintenance_timer
+            await asyncio.wait_for(wait_for_timeout(), 1)
+        direct.close.assert_awaited_once()
+        self.assertFalse(self.coord.maintenance_paused)
+        self.assertEqual(self.coord.panel_connection, "on_demand")
+
+        await self.coord.async_pause_for_maintenance()
+        await self.coord.async_resume_from_maintenance(timer=first_timer)
+        self.assertTrue(self.coord.maintenance_paused)
+        self.assertEqual(self.coord.panel_connection, "paused")
+        self.open.assert_not_awaited()
+
     async def test_monitor_code_never_switches_the_alarm(self):
         monitor = self.monitor()
         client = self.client()

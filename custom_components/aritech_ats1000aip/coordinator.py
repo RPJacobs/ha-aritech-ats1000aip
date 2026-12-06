@@ -24,6 +24,7 @@ MONITOR_RETRY_INTERVAL = 3
 MAX_MONITOR_RETRY_INTERVAL = 60
 CONTROL_SESSION_RELEASE_DELAY = 0.5
 DISARM_STATUS_RECHECK_DELAYS = (0.25, 0.75)
+MAINTENANCE_DURATION = timedelta(minutes=30)
 
 
 @dataclass(frozen=True)
@@ -58,10 +59,17 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         self._monitor_retry_interval = MONITOR_RETRY_INTERVAL
         self._monitor_error = "De verbinding voor zonemonitoring is verbroken."
         self._monitor_connection: str | None = None
+        self._maintenance_timer: asyncio.TimerHandle | None = None
+
+    @property
+    def maintenance_paused(self) -> bool:
+        return self._maintenance_timer is not None
 
     @property
     def panel_connection(self) -> str | None:
         """Report direct session health independently of PAC and control handoffs."""
+        if self.maintenance_paused:
+            return "paused"
         if self.monitor_pin:
             return self._monitor_connection
         return "connected" if self.client is not None else "on_demand"
@@ -69,7 +77,42 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
     async def close(self):
         self._closed = True
         async with self.lock:
+            self._cancel_maintenance_timer()
             await self._close()
+
+    async def async_pause_for_maintenance(self) -> None:
+        """Give an installer exclusive access without stopping the PAC listener."""
+        async with self.lock:
+            if self._closed:
+                raise HomeAssistantError("De Aritech-integratie is gestopt.")
+            if self.maintenance_paused:
+                return
+            await self._close()
+            self._maintenance_timer = self.hass.loop.call_later(
+                MAINTENANCE_DURATION.total_seconds(), self._async_maintenance_elapsed
+            )
+            self.async_set_updated_data(Snapshot({}, {}))
+
+    def _async_maintenance_elapsed(self) -> None:
+        self.hass.async_create_task(
+            self.async_resume_from_maintenance(timer=self._maintenance_timer)
+        )
+
+    async def async_resume_from_maintenance(self, *, timer: asyncio.TimerHandle | None = None) -> None:
+        """Resume the normal poll schedule if this pause still applies."""
+        async with self.lock:
+            if self._closed or not self.maintenance_paused:
+                return
+            if timer is not None and self._maintenance_timer is not timer:
+                return
+            self._cancel_maintenance_timer()
+            self._monitor_connection = "disconnected" if self.monitor_pin else None
+            self.async_set_updated_data(Snapshot({}, {}))
+
+    def _cancel_maintenance_timer(self) -> None:
+        if self._maintenance_timer is not None:
+            self._maintenance_timer.cancel()
+            self._maintenance_timer = None
 
     async def async_disconnect(self):
         """Release the panel connection when the reconfiguration form opens."""
@@ -178,7 +221,7 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
 
     async def _async_update_data(self):
         async with self.lock:
-            if self._closed:
+            if self._closed or self.maintenance_paused:
                 return Snapshot({}, {})
             if self.hass.config_entries.flow.async_progress_by_handler(
                 DOMAIN,
@@ -348,6 +391,8 @@ class Coordinator(DataUpdateCoordinator[Snapshot]):
         async with self.lock:
             if self._closed:
                 raise HomeAssistantError("De Aritech-integratie is gestopt.")
+            if self.maintenance_paused:
+                raise HomeAssistantError("De paneelverbinding is gepauzeerd voor installateursonderhoud.")
             try:
                 if not isinstance(code, str) or not valid_pin(code):
                     raise HomeAssistantError("Voer een viercijferige pincode in en probeer opnieuw.")

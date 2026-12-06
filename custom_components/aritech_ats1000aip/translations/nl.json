@@ -129,6 +129,11 @@
     }
   },
   "entity": {
+    "switch": {
+      "installer_access": {
+        "name": "Installateurstoegang"
+      }
+    },
     "sensor": {
       "panel_connection": {
         "name": "Directe paneelverbinding",

@@ -129,6 +129,11 @@
     }
   },
   "entity": {
+    "switch": {
+      "installer_access": {
+        "name": "Installer access"
+      }
+    },
     "sensor": {
       "panel_connection": {
         "name": "Direct panel connection",

@@ -35,6 +35,12 @@ Dan gelden ook de bestaande firmwarebeperkingen en paneelrechten. Gebruik bij vo
 
 Op de apparaatpagina toont **Diagnostiek** de **Directe paneelverbinding**. Met een opgeslagen lees-PIN volgt deze de monitorsessie. Zonder lees-PIN staat de verbinding op **Op aanvraag** totdat er een bedieningssessie actief is.
 
+### Onderhoud vanuit een andere app
+
+Zet op de Aritech-apparaatpagina onder **Configuratie** de schakelaar **Installateurstoegang** aan voordat je in de webapp of TITAN aanmeldt als installateur. Home Assistant geeft de directe paneelverbinding vrij. Directe zone-uitlezing en alarmbediening vanuit Home Assistant pauzeren. De ingestelde PAC/SIA+-ontvanger blijft bereikbaar.
+
+Meld je na het onderhoud af bij de andere app en zet **Installateurstoegang** uit. De integratie hervat de directe zone-uitlezing ook automatisch na 30 minuten. Is de centrale dan nog bezet, dan probeert de integratie het na een wachttijd opnieuw.
+
 Met een lees-PIN toont **Laatste volledige zone-uitlezing** ook wanneer alle ingestelde zones voor het laatst met succes zijn gecontroleerd. De weergave wordt tijdens normale polling ongeveer elke minuut bijgewerkt. Bij een verbroken verbinding blijft de laatste geslaagde uitlezing zichtbaar. Als PAC is ingesteld, staan de **PAC laatste online-test** en **PAC online** op dezelfde apparaatpagina.
 
 ## Tests
